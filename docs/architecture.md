@@ -1,0 +1,72 @@
+# Architecture
+
+This describes the intended design. Sections are marked as they are built.
+
+## One daemon, many clients
+
+```
+            Anker SOLIX devices (BLE)
+                      |
+   +------------------v-------------------+
+   | solixmanager daemon (one process)    |
+   |  DeviceManager -> SQLite store       |
+   |  HTTP on 127.0.0.1:8377              |
+   +--+--------+---------+--------+-------+
+      |        |         |        |
+   Web UI   REST+SSE   /metrics  /mcp
+```
+
+A power station accepts one Bluetooth connection at a time. The daemon is
+therefore the only process that opens Bluetooth. The command line, the MCP
+server and the menu bar app all talk to the daemon over local HTTP.
+
+## Device layer
+
+- A `DeviceManager` runs one long-lived Bluetooth scanner and one SolixBLE
+  device object per known device.
+- SolixBLE handles encryption, reconnection and keep-alive. The manager
+  handles first discovery and finding a device again after it has been asleep.
+- A device is identified by its serial number. Bluetooth addresses are stored
+  per host, because macOS assigns per-machine UUIDs and Linux uses MAC
+  addresses.
+- A simulated device produces realistic telemetry so that development, tests
+  and CI need no hardware.
+
+## Capability descriptors
+
+SolixBLE exposes telemetry as Python properties and settings as methods, with
+no metadata about units or allowed values. SolixManager adds a small
+descriptor per model that lists each metric's unit and kind and each setting's
+allowed values. A model without a descriptor still works read-only, using the
+properties found by introspection.
+
+## Storage
+
+SQLite in WAL mode: one writer, a few readers, one sample per device roughly
+every ten seconds. No separate database server to run.
+
+| Tier       | Default retention |
+|------------|-------------------|
+| Raw        | 7 days            |
+| 1 minute   | 90 days           |
+| 1 hour     | Forever           |
+
+Rollups keep minimum, maximum, average and sample count, plus energy
+integrated from power. Users who already run a time-series system can scrape
+`/metrics` instead of, or as well as, using the local store.
+
+## Interfaces
+
+- **REST** under `/api/v1`: devices, current status, history, settings.
+- **Server-Sent Events** at `/api/v1/events` for live updates.
+- **Prometheus** at `/metrics`.
+- **MCP** at `/mcp`, with a stdio bridge command. Tools that change device
+  settings are disabled unless enabled in the configuration.
+- **Web UI**: server-rendered pages, no JavaScript build step.
+
+## Security
+
+- The daemon binds to `127.0.0.1` by default.
+- Requests with a non-local `Host` or `Origin` header are rejected, so a web
+  page open in a browser cannot send commands to a device.
+- Binding to any other interface requires an API token.

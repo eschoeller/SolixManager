@@ -1,0 +1,24 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+build/
+dist/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local runtime data: never commit device serials or addresses
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+config.local.toml
+
+# Swift
+.build/
+*.xcodeproj/
+.swiftpm/
+
+.DS_Store
