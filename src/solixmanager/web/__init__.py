@@ -7,6 +7,8 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
+from starlette.types import Scope
 
 from ..api.security import TOKEN_COOKIE
 
@@ -19,8 +21,21 @@ CONTENT_SECURITY_POLICY = (
 )
 
 
+class _FreshStaticFiles(StaticFiles):
+    """Static files the browser must check before reusing.
+
+    Without this a browser keeps an old script for hours after an upgrade.
+    The check is cheap: an unchanged file is answered with "not modified".
+    """
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 def mount_web(app: FastAPI) -> None:
-    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+    app.mount("/static", _FreshStaticFiles(directory=STATIC), name="static")
 
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
