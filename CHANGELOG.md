@@ -31,6 +31,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The overview shows a grid of the device's ports, each with an icon, its
+  wattage and whether it is an input (green) or output (blue). The ports are
+  worked out from the names of the device's readings, so every model the
+  library supports gets a grid; the API returns them as `ports`.
+- Long remaining times read as "3 days 1 h".
 - Battery health has its own history graph, at the bottom of the page, so it
   no longer shares a scale with the battery level.
 - A power station that asks for its button to be pressed before trusting this

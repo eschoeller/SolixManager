@@ -17,6 +17,7 @@ from .client import Client, DaemonError
 from .daemon import Daemon
 from .devices import ControlError, DeviceView
 from .devices.manager import describe
+from .ports import ports
 from .store import DeviceRecord
 from .timeparse import parse_span, resolve_period
 
@@ -41,6 +42,7 @@ def device_json(view: DeviceView, detail: bool = False) -> dict[str, Any]:
         "state": view.state.value,
         "last_update": view.last_update,
         "telemetry": view.telemetry,
+        "ports": ports(view.telemetry),
     }
     if detail:
         data["serial"] = view.serial
