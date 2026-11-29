@@ -57,9 +57,10 @@ def primary_address() -> str | None:
     return None if is_loopback_address(address) else address
 
 
-def urls(port: int) -> list[str]:
+def urls(port: int, alias: str | None = None) -> list[str]:
     """Addresses to give to another computer on the network."""
-    hosts = [f"{socket.gethostname().split('.')[0].lower()}.local"]
+    hosts = [f"{alias.lower()}.local"] if alias else []
+    hosts.append(f"{socket.gethostname().split('.')[0].lower()}.local")
     address = primary_address()
     if address:
         hosts.append(address)

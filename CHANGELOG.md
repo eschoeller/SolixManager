@@ -31,6 +31,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- While network access is on, the daemon announces itself on the network by
+  mDNS, so it can be found without knowing its address. `mdns_name` adds a
+  fixed name such as `solixmanager.local`; `mdns = false` turns it off.
 - The history page has a period picker in place of the fixed buttons: quick
   ranges from 15 minutes to 90 days, any "last so-long" such as `45m` or
   `10d`, or an exact from and to. Dragging across a graph zooms into that

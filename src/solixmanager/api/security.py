@@ -73,6 +73,8 @@ class AccessMiddleware:
         # A numeric address cannot be pointed somewhere else by a hostile DNS
         # server, which is the attack this check exists for.
         allowed = {name.lower() for name in self.server.allowed_hosts}
+        if self.server.mdns_name:
+            allowed.add(f"{self.server.mdns_name.lower()}.local")
         return is_ip_address(host) or host in own_names() or host in allowed
 
     def _check(self, scope: Scope, headers: dict[str, str], remote: bool) -> tuple[int, str] | None:

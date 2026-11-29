@@ -5,6 +5,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +34,11 @@ class ServerConfig:
     remote_control: bool = False
     #: Optional. When set, every request must carry it.
     token: str | None = None
+    #: Announce the daemon on the network (mDNS) while network access is on.
+    mdns: bool = True
+    #: Also answer to this name: "solixmanager" makes it solixmanager.local.
+    #: Use it on one computer only; two claiming the same name conflict.
+    mdns_name: str | None = None
     #: Extra names this daemon is reached by, such as one a reverse proxy uses.
     allowed_hosts: list[str] = field(default_factory=list)
 
@@ -140,6 +146,14 @@ def parse_config(data: dict[str, Any]) -> Config:
         if not isinstance(value, dict):
             raise ConfigError(f"[{name}] must be a table")
         setattr(config, name, _build(type(getattr(config, name)), value, name))
+    alias = config.server.mdns_name
+    if alias is not None and not re.fullmatch(
+        r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?", alias
+    ):
+        raise ConfigError(
+            "[server] mdns_name must be a single name of letters, digits and hyphens, "
+            "without '.local'"
+        )
     if not 0 < config.server.port < 65536:
         raise ConfigError("[server] port must be between 1 and 65535")
     return config
