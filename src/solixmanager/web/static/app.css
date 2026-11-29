@@ -164,7 +164,10 @@ td.number { font-variant-numeric: tabular-nums; }
 .chart-tip .row { display: flex; align-items: center; gap: 0.45rem; }
 .chart-tip .swatch { width: 0.7em; height: 0.7em; border-radius: 2px; flex: none; }
 .chart-tip .name { flex: 1; }
-.chart-tip .number { font-variant-numeric: tabular-nums; font-weight: 600; margin-left: 0.8rem; }
+.chart-tip .number {
+  font-variant-numeric: tabular-nums; font-weight: 600; margin-left: 0.8rem;
+  min-width: var(--value-width, 0); text-align: right;
+}
 
 table.chart-stats { border: 0; border-radius: 0; margin-top: 0.4rem; font-size: 0.82rem; }
 table.chart-stats th, table.chart-stats td { padding: 0.2rem 0.6rem; border-top: 0; }
