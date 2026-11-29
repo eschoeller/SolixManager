@@ -46,13 +46,16 @@ line are all clients of the daemon's local HTTP interface. See
 
 Platforms: macOS and Linux. Windows is untested.
 
-## Development
+## Try it without hardware
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
-.venv/bin/pytest
+.venv/bin/solixmanager run --mock 2 --backfill 24
 ```
+
+Then open <http://127.0.0.1:8377>. Two simulated power stations appear with a
+day of history. Run the checks with `.venv/bin/pytest`.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Contributions made with AI assistance
 are welcome under the rules in [AGENTS.md](AGENTS.md).

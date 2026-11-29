@@ -66,6 +66,19 @@ class MockDevice(ManagedDevice):
             self.tick()
             await asyncio.sleep(self._interval)
 
+    def backfill(self, hours: float) -> None:
+        """Publish simulated history ending now, as if the device had been running."""
+        clock, now = self._clock, self._clock()
+        moment = now - hours * 3600
+        self._clock = lambda: moment
+        try:
+            while moment < now:
+                self.tick()
+                moment += self._interval
+        finally:
+            self._clock = clock
+        self._last_tick = now
+
     def tick(self) -> None:
         """Advance the simulation to now and publish a telemetry snapshot."""
         now = self._clock()
@@ -74,11 +87,18 @@ class MockDevice(ManagedDevice):
         self._ticks += 1
         rng = self._random
 
-        # A slow day/night solar curve plus a load that comes and goes.
-        phase = (now % 86400) / 86400
-        solar = max(0.0, math.sin((phase - 0.25) * 2 * math.pi)) * 60 * rng.uniform(0.85, 1.0)
-        c1 = rng.choice([0, 0, 18, 30, 45, 60]) if self._ticks % 6 == 1 else self._port("usb_c1")
-        a1 = rng.choice([0, 5, 10]) if self._ticks % 9 == 1 else self._port("usb_a1")
+        # Sun from about 7:00 to 17:00 local time, and loads that come and go
+        # every quarter of an hour or so.
+        local = time.localtime(now)
+        hour = local.tm_hour + local.tm_min / 60
+        solar = max(0.0, math.sin((hour - 7) / 10 * math.pi)) * 60 * rng.uniform(0.85, 1.0)
+        change = min(1.0, elapsed / 900)
+        c1 = self._port("usb_c1")
+        if self._ticks == 1 or rng.random() < change:
+            c1 = rng.choice([0, 0, 0, 0, 18, 30, 45])
+        a1 = self._port("usb_a1")
+        if self._ticks == 1 or rng.random() < change:
+            a1 = rng.choice([0, 0, 5, 10])
         power_out = c1 + a1
         power_in = round(solar)
 

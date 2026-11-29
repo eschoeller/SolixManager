@@ -37,9 +37,14 @@ class Daemon:
     async def start(self) -> None:
         _LOGGER.info("Storing telemetry in %s", self.config.database_path)
         for index in range(1, self.config.devices.mock + 1):
-            await self.manager.add(
-                MockDevice(index, interval=self.config.devices.mock_interval, clock=self._clock)
+            device = MockDevice(
+                index, interval=self.config.devices.mock_interval, clock=self._clock
             )
+            await self.manager.add(device)
+            view = self.manager.view(device.slug) if device.slug else None
+            if self.config.devices.mock_backfill_hours > 0 and view and view.last_update is None:
+                device.backfill(self.config.devices.mock_backfill_hours)
+                self.store.maintain()
         if self.config.devices.bluetooth:
             # Imported here so simulated runs and tests need no Bluetooth stack.
             from .devices.ble import BleSupervisor
