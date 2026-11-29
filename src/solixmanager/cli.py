@@ -7,8 +7,10 @@ import asyncio
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from . import __version__
+from .client import Client, DaemonUnavailable
 from .config import Config, ConfigError, load_config
 
 
@@ -26,6 +28,14 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--no-bluetooth", action="store_true", help="do not use Bluetooth")
     run.add_argument("--database", type=Path, help="database file to use")
     run.add_argument("--log-level", help="DEBUG, INFO, WARNING or ERROR")
+    run.add_argument("--port", type=int, help="port to listen on")
+
+    commands.add_parser("status", help="show the state of the running daemon")
+    commands.add_parser("devices", help="list devices known to the running daemon")
+    setting = commands.add_parser("set", help="change a device setting")
+    setting.add_argument("device", help="device id, as shown by 'devices'")
+    setting.add_argument("setting", help="setting name, e.g. display_mode")
+    setting.add_argument("value", help="new value, e.g. HIGH")
     return parser
 
 
@@ -39,6 +49,8 @@ def apply_run_arguments(config: Config, args: argparse.Namespace) -> Config:
         config.storage.path = args.database
     if args.log_level is not None:
         config.logging.level = args.log_level
+    if args.port is not None:
+        config.server.port = args.port
     return config
 
 
@@ -61,4 +73,49 @@ def main(argv: Sequence[str] | None = None) -> int:
         config = apply_run_arguments(config, args)
         setup_logging(config)
         asyncio.run(run(config))
+        return 0
+
+    client = Client(config)
+    try:
+        if args.command == "status":
+            print_status(client.get("/api/v1/status"))
+        elif args.command == "devices":
+            print_devices(client.get("/api/v1/devices"))
+        elif args.command == "set":
+            path = f"/api/v1/devices/{args.device}/controls/{args.setting}"
+            client.post(path, {"value": args.value})
+            print(f"{args.device}: {args.setting} set to {args.value}")
+    except DaemonUnavailable as error:
+        print(f"solixmanager: {error}", file=sys.stderr)
+        return 1
     return 0
+
+
+def print_status(status: dict[str, Any]) -> None:
+    hours, rest = divmod(int(status["uptime"]), 3600)
+    print(f"SolixManager {status['version']}, up {hours}h {rest // 60}m")
+    print(f"Bluetooth: {'on' if status['bluetooth'] else 'off'}")
+    if status["simulated_devices"]:
+        print(f"Simulated devices: {status['simulated_devices']}")
+    print(f"Database: {status['database']}")
+    for table, count in status["rows"].items():
+        print(f"  {table}: {count:,}")
+
+
+def print_devices(devices: list[dict[str, Any]]) -> None:
+    if not devices:
+        print("No devices yet. A power station must be awake and in range to be found.")
+        return
+    print(f"{'ID':<14} {'MODEL':<10} {'STATE':<11} {'BATTERY':>7} {'IN':>6} {'OUT':>6}  NAME")
+    for device in devices:
+        telemetry = device["telemetry"]
+
+        def cell(key: str, unit: str, telemetry: dict[str, Any] = telemetry) -> str:
+            value = telemetry.get(key)
+            return "-" if value is None else f"{value}{unit}"
+
+        print(
+            f"{device['id']:<14} {device['model']:<10} {device['state']:<11}"
+            f" {cell('battery_percentage', '%'):>7} {cell('power_in', 'W'):>6}"
+            f" {cell('power_out', 'W'):>6}  {device['name']}"
+        )

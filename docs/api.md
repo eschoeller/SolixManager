@@ -1,0 +1,51 @@
+# HTTP API
+
+The daemon listens on `http://127.0.0.1:8377` by default. Interactive
+documentation generated from the code is served at `/docs`.
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/api/v1/status` | Daemon version, uptime, database size |
+| GET | `/api/v1/devices` | Every known device with its latest telemetry |
+| GET | `/api/v1/devices/{id}` | One device, with metric units and available settings |
+| GET | `/api/v1/devices/{id}/history` | Bucketed history for one or more metrics |
+| GET | `/api/v1/devices/{id}/summary` | Energy in and out and value ranges over a period |
+| POST | `/api/v1/devices/{id}/controls/{name}` | Change a setting; body `{"value": "..."}` |
+| GET | `/api/v1/events` | Log of connection changes, state changes and commands |
+| GET | `/api/v1/stream` | Live updates as Server-Sent Events |
+| GET | `/metrics` | Prometheus exposition of current telemetry |
+
+## Periods
+
+`history` and `summary` take either `range` (for example `30m`, `6h`, `7d`)
+ending now, or `start` and optionally `end` as Unix seconds or ISO 8601.
+`history` also takes `metrics` (comma-separated keys) and an optional `step`
+(for example `60s`). The daemon answers from the finest storage tier that
+still covers the period.
+
+```bash
+curl 'localhost:8377/api/v1/devices/c200dc/history?metrics=power_in,power_out&range=6h'
+```
+
+Each point is `[time, average, minimum, maximum]`.
+
+## Live stream
+
+`/api/v1/stream` first sends one `device` event per known device, then
+`telemetry` and `state` events as they happen.
+
+## Prometheus
+
+Numeric telemetry is exported as gauges named `solix_<metric>_<unit>` with
+`device` and `model` labels, for example
+`solix_power_out_watts{device="c200dc",model="C200DC"}`. Text states are
+exported as `solix_device_state{key=...,value=...} 1`. Values are only
+exported while a device is connected; `solix_device_connected` says which
+are. Serial numbers are never exported.
+
+## Access
+
+Requests must be addressed to localhost, and cross-site browser requests are
+refused. To listen on another interface, set `host` and a `token` under
+`[server]` in the configuration; clients then send
+`Authorization: Bearer <token>`.

@@ -58,7 +58,7 @@ integrated from power. Users who already run a time-series system can scrape
 ## Interfaces
 
 - **REST** under `/api/v1`: devices, current status, history, settings.
-- **Server-Sent Events** at `/api/v1/events` for live updates.
+- **Server-Sent Events** at `/api/v1/stream` for live updates.
 - **Prometheus** at `/metrics`.
 - **MCP** at `/mcp`, with a stdio bridge command. Tools that change device
   settings are disabled unless enabled in the configuration.
