@@ -26,8 +26,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   tool): can this battery carry a given load for a given time.
 - `solixmanager service install|uninstall|status`: run the daemon in the
   background at login, through launchd on macOS or systemd on Linux.
-- SolixBar, an optional macOS menu bar app that follows the daemon's live
-  stream (`apps/macos/SolixBar`).
+- SolixManager Tray, an optional macOS menu bar app that follows the
+  daemon's live stream (`apps/macos/SolixManagerTray`).
 
 ### Changed
 

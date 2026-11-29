@@ -44,11 +44,11 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: pytest --cov=solixmanager
 
-  menubar:
+  tray:
     runs-on: macos-latest
     defaults:
       run:
-        working-directory: apps/macos/SolixBar
+        working-directory: apps/macos/SolixManagerTray
     steps:
       - uses: actions/checkout@v4
       - run: swift build

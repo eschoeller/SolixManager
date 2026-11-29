@@ -1,5 +1,5 @@
 import AppKit
-import SolixBarCore
+import SolixManagerTrayCore
 import SwiftUI
 
 @MainActor
@@ -76,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
-struct SolixBarApp: App {
+struct SolixManagerTrayApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = Model()
 
@@ -142,7 +142,7 @@ struct MenuContent: View {
             .disabled(!model.reachable)
         Button("Reconnect") { model.restart() }
         Divider()
-        Button("Quit SolixBar") { NSApp.terminate(nil) }
+        Button("Quit SolixManager Tray") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 }
