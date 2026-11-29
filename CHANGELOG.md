@@ -33,8 +33,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - History graphs show a box beside the pointer with the time and every
   line's value there, and the time marker is shared across all graphs. Under
-  each graph a table gives every line's minimum, maximum, average and last
-  value for the period; clicking a row hides or shows its line.
+  each graph a compact table gives every line's last value, then its
+  minimum, average and maximum for the period; clicking a row hides or shows its line.
 - Battery health is no longer a tile on the overview; it stays in the list of
   all readings and has its own history graph.
 - The overview shows a grid of the device's ports, each with an icon, its

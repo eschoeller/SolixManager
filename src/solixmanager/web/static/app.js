@@ -335,8 +335,8 @@ function tooltipPlugin(unit) {
   };
 }
 
-// The table under a graph: each line's lowest, highest, average and latest
-// value over the period shown. Clicking a row hides or shows its line.
+// The table under a graph: each line's latest value, then its lowest, average
+// and highest over the period shown. Clicking a row hides or shows its line.
 function statsTable(chart, metrics, series, unit) {
   const format = (value) =>
     value === null ? "–" : `${Math.round(value * 10) / 10}${unit ? ` ${unit}` : ""}`;
@@ -351,7 +351,7 @@ function statsTable(chart, metrics, series, unit) {
     swatch.style.background = PALETTE[position % PALETTE.length];
     const row = el("tr", { title: "Click to hide or show this line" },
       el("th", { scope: "row" }, swatch, metric.label),
-      ...[lowest, highest, average, last].map((value) => el("td", { class: "number" }, format(value))));
+      ...[last, lowest, average, highest].map((value) => el("td", { class: "number" }, format(value))));
     row.addEventListener("click", () => {
       const shown = !chart.series[position + 1].show;
       chart.setSeries(position + 1, { show: shown });
@@ -360,7 +360,7 @@ function statsTable(chart, metrics, series, unit) {
     return row;
   });
   return el("table", { class: "chart-stats" },
-    el("thead", {}, el("tr", {}, el("th", {}, ""), ...["Min", "Max", "Average", "Last"].map((name) => el("th", { class: "number" }, name)))),
+    el("thead", {}, el("tr", {}, el("th", {}, ""), ...["Last", "Min", "Average", "Max"].map((name) => el("th", { class: "number" }, name)))),
     el("tbody", {}, ...rows));
 }
 

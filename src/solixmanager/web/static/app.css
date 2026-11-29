@@ -169,10 +169,12 @@ td.number { font-variant-numeric: tabular-nums; }
   min-width: var(--value-width, 0); text-align: right;
 }
 
-table.chart-stats { border: 0; border-radius: 0; margin-top: 0.4rem; font-size: 0.82rem; }
+/* Only as wide as its content: stretched across the graph, the figures sit too far from their names. */
+table.chart-stats { width: auto; border: 0; border-radius: 0; margin: 0.4rem 0 0 0.4rem; font-size: 0.82rem; }
 table.chart-stats th, table.chart-stats td { padding: 0.2rem 0.6rem; border-top: 0; }
 table.chart-stats thead th { text-align: right; }
-table.chart-stats tbody th { width: auto; color: var(--text); }
+table.chart-stats tbody th { width: auto; color: var(--text); padding-right: 1.5rem; }
+table.chart-stats .number { min-width: 5.5rem; }
 table.chart-stats tbody tr { cursor: pointer; }
 table.chart-stats tbody tr:hover { background: var(--bg); }
 table.chart-stats tbody tr.off { opacity: 0.4; }
