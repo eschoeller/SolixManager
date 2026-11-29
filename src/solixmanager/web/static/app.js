@@ -205,13 +205,19 @@ function chartGroups() {
     const unit = metric.unit || "";
     // Per-port power would bury the totals if drawn on the same chart.
     const perPort = unit === "W" && !TOTALS.has(metric.key);
-    const name = perPort ? "ports" : unit;
-    const title = perPort ? "Power by port" : titles[unit] || "Other readings";
+    // Battery health sits near 100% for years; next to the charge level it
+    // would flatten the reading people actually watch.
+    const health = metric.key === "battery_health";
+    const name = health ? "health" : perPort ? "ports" : unit;
+    const title = health ? "Battery health" : perPort ? "Power by port" : titles[unit] || "Other readings";
     if (!groups.has(name)) groups.set(name, { name, title, unit, metrics: [] });
     groups.get(name).metrics.push(metric);
   }
   const order = ["%", "W", "ports", "°C", "h"];
-  const rank = (group) => (order.includes(group.name) ? order.indexOf(group.name) : order.length);
+  const rank = (group) => {
+    if (group.name === "health") return order.length + 1; // last: it rarely changes
+    return order.includes(group.name) ? order.indexOf(group.name) : order.length;
+  };
   return [...groups.values()].filter((group) => group.unit !== "Wh").sort((a, b) => rank(a) - rank(b));
 }
 
