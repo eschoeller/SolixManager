@@ -75,7 +75,7 @@ def test_install_and_uninstall_on_macos(tmp_path: Path) -> None:
 
 
 def test_install_and_uninstall_on_linux(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "elsewhere"))  # must be ignored
     runner = FakeRunner()
     autostart = Autostart(tmp_path / "logs", system="Linux", home=tmp_path, runner=runner)
     notes = autostart.install(tmp_path / "config.toml")

@@ -87,6 +87,8 @@ class Autostart:
     ) -> None:
         self.system = system or platform.system()
         self.home = home or Path.home()
+        # An explicit home directory is self-contained; only the real one follows XDG.
+        self._config_home = None if home is not None else os.environ.get("XDG_CONFIG_HOME")
         self.log_directory = log_directory
         self._run = runner
         self._uid = os.getuid() if uid is None else uid
@@ -100,7 +102,7 @@ class Autostart:
     def path(self) -> Path:
         if self.system == "Darwin":
             return self.home / "Library" / "LaunchAgents" / f"{LABEL}.plist"
-        config_home = Path(os.environ.get("XDG_CONFIG_HOME") or self.home / ".config")
+        config_home = Path(self._config_home or self.home / ".config")
         return config_home / "systemd" / "user" / UNIT
 
     def _checked(self, command: Sequence[str]) -> Result:
