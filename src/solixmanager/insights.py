@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .devices import DeviceState, DeviceView
 from .store import DeviceRecord, Store
 
 
@@ -37,3 +38,84 @@ def summary(store: Store, record: DeviceRecord, start: float, end: float) -> dic
         "power_out_w": _stats(store, record.id, "power_out", start, end),
         "temperature": _stats(store, record.id, "temperature", start, end),
     }
+
+
+#: Recent power is averaged over this long to smooth out momentary changes.
+RECENT_SECONDS = 900
+
+
+def _number(value: object) -> float | None:
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return float(value)
+    return None
+
+
+def estimate(
+    store: Store,
+    record: DeviceRecord,
+    view: DeviceView,
+    now: float,
+    load_watts: float | None = None,
+    hours: float | None = None,
+) -> dict[str, Any]:
+    """Estimate how long the battery lasts, optionally under a planned load.
+
+    With ``load_watts`` the planned load replaces the recent output. With
+    ``hours`` the result also says whether that load can be carried that long.
+    """
+    telemetry = view.telemetry
+    percent = _number(telemetry.get("battery_percentage"))
+    capacity = _number(telemetry.get("battery_capacity"))
+    result: dict[str, Any] = {
+        "device": record.slug,
+        "connected": view.state is DeviceState.CONNECTED,
+        "reading_age_seconds": None if view.last_update is None else round(now - view.last_update),
+    }
+    if percent is None or capacity is None or capacity <= 0:
+        return {
+            **result,
+            "available": False,
+            "reason": "This device does not report battery level and capacity.",
+        }
+
+    def recent(key: str) -> float:
+        stats = store.stats(record.id, key, now - RECENT_SECONDS, now)
+        if stats is not None:
+            return stats[0]
+        return _number(telemetry.get(key)) or 0.0
+
+    stored = capacity * percent / 100
+    power_in, recent_out = recent("power_in"), recent("power_out")
+    load = recent_out if load_watts is None else load_watts
+    net = power_in - load
+    result.update(
+        {
+            "available": True,
+            "battery_percentage": percent,
+            "battery_capacity_wh": capacity,
+            "stored_energy_wh": round(stored, 1),
+            "recent_power_in_w": round(power_in, 1),
+            "recent_power_out_w": round(recent_out, 1),
+            "assumed_load_w": round(load, 1),
+            "net_power_w": round(net, 1),
+            "hours_until_empty": round(stored / -net, 2) if net < 0 else None,
+            "hours_until_full": round((capacity - stored) / net, 2) if net > 0 else None,
+            "assumptions": (
+                "Input stays at its average of the last 15 minutes, the load is constant, "
+                "and conversion losses are ignored, so real runtime will be somewhat shorter."
+            ),
+        }
+    )
+    if hours is not None:
+        ending = min(capacity, stored + net * hours)
+        result.update(
+            {
+                "planned_hours": hours,
+                "energy_needed_wh": round(load * hours, 1),
+                "can_sustain": ending >= 0,
+                "ending_battery_percentage": round(max(0.0, ending) / capacity * 100, 1),
+            }
+        )
+    if not result["connected"]:
+        result["warning"] = "The device is not connected; this uses its last known reading."
+    return result

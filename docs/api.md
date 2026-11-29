@@ -10,6 +10,7 @@ documentation generated from the code is served at `/docs`.
 | GET | `/api/v1/devices/{id}` | One device, with metric units and available settings |
 | GET | `/api/v1/devices/{id}/history` | Bucketed history for one or more metrics |
 | GET | `/api/v1/devices/{id}/summary` | Energy in and out and value ranges over a period |
+| GET | `/api/v1/devices/{id}/estimate` | Time until empty or full; with `load_watts` and `hours`, whether a planned load can be carried |
 | POST | `/api/v1/devices/{id}/controls/{name}` | Change a setting; body `{"value": "..."}` |
 | GET | `/api/v1/events` | Log of connection changes, state changes and commands |
 | GET | `/api/v1/stream` | Live updates as Server-Sent Events |
@@ -19,8 +20,8 @@ documentation generated from the code is served at `/docs`.
 
 `history` and `summary` take either `range` (for example `30m`, `6h`, `7d`)
 ending now, or `start` and optionally `end` as Unix seconds or ISO 8601.
-`history` also takes `metrics` (comma-separated keys) and an optional `step`
-(for example `60s`). The daemon answers from the finest storage tier that
+`history` also takes `metrics` (comma-separated keys) and either `step` (for
+example `60s`) or `points` (roughly how many points to return). The daemon answers from the finest storage tier that
 still covers the period.
 
 ```bash

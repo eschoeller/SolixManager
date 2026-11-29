@@ -10,8 +10,19 @@ from typing import Any
 from .config import Config
 
 
-class DaemonUnavailable(Exception):
-    """The daemon could not be reached or refused the request."""
+class DaemonError(Exception):
+    """The daemon refused a request; ``status`` is the HTTP status it gave."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class DaemonUnavailable(DaemonError):
+    """The daemon could not be reached at all."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(503, message)
 
 
 class Client:
@@ -40,7 +51,7 @@ class Client:
                 detail = json.loads(error.read()).get("detail", error.reason)
             except (ValueError, AttributeError):
                 detail = error.reason
-            raise DaemonUnavailable(str(detail)) from error
+            raise DaemonError(error.code, str(detail)) from error
         except (urllib.error.URLError, OSError) as error:
             raise DaemonUnavailable(
                 f"Cannot reach the daemon at {self.base_url}. Is 'solixmanager run' running?"

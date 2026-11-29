@@ -12,11 +12,11 @@ import pytest
 import uvicorn
 
 from solixmanager.api import create_app
-from solixmanager.api.timeparse import parse_span, parse_time, resolve_period
 from solixmanager.cli import main
-from solixmanager.client import Client, DaemonUnavailable
+from solixmanager.client import Client, DaemonError
 from solixmanager.config import Config
 from solixmanager.daemon import Daemon
+from solixmanager.timeparse import parse_span, parse_time, resolve_period
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ async def test_client_reads_devices(served: Config) -> None:
 
 async def test_client_reports_api_errors(served: Config) -> None:
     client = Client(served)
-    with pytest.raises(DaemonUnavailable, match="choose one of"):
+    with pytest.raises(DaemonError, match="choose one of"):
         await asyncio.to_thread(
             client.post, "/api/v1/devices/c200dc/controls/display", {"value": "sideways"}
         )

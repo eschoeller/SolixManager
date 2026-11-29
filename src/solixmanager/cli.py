@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .client import Client, DaemonUnavailable
+from .client import Client, DaemonError
 from .config import Config, ConfigError, load_config
 
 
@@ -36,6 +36,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--log-level", help="DEBUG, INFO, WARNING or ERROR")
     run.add_argument("--port", type=int, help="port to listen on")
 
+    commands.add_parser(
+        "mcp", help="serve MCP on standard input and output, relaying to the running daemon"
+    )
     commands.add_parser("status", help="show the state of the running daemon")
     commands.add_parser("devices", help="list devices known to the running daemon")
     setting = commands.add_parser("set", help="change a device setting")
@@ -84,6 +87,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     client = Client(config)
+    if args.command == "mcp":
+        from .mcp_server import build_server
+        from .service import RemoteService
+
+        server = build_server(RemoteService(client), allow_control=config.mcp.allow_control)
+        asyncio.run(server.run_stdio_async())
+        return 0
     try:
         if args.command == "status":
             print_status(client.get("/api/v1/status"))
@@ -93,7 +103,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             path = f"/api/v1/devices/{args.device}/controls/{args.setting}"
             client.post(path, {"value": args.value})
             print(f"{args.device}: {args.setting} set to {args.value}")
-    except DaemonUnavailable as error:
+    except DaemonError as error:
         print(f"solixmanager: {error}", file=sys.stderr)
         return 1
     return 0
