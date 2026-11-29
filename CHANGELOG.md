@@ -31,6 +31,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The history page has a period picker in place of the fixed buttons: quick
+  ranges from 15 minutes to 90 days, any "last so-long" such as `45m` or
+  `10d`, or an exact from and to. Dragging across a graph zooms into that
+  stretch at finer detail, and "Zoom out" goes back.
 - Network access is now a switch, off by default. Turn it on from the System
   page, with `solixmanager network on`, or with `[server] network = true`,
   and other computers on the local network can use the dashboard, API,

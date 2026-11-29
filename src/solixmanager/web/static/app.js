@@ -8,7 +8,10 @@ const state = {
   selected: null,
   detail: null,
   tab: "overview",
-  range: "6h",
+  // What the history page shows: the last so-long, or a fixed from and to.
+  period: { span: "6h" },
+  // Periods shown before the current one, so that zooming can be undone.
+  periodsBefore: [],
   charts: [],
   columns: 1,
   // Whether this browser may change device settings; other computers may not by default.
@@ -367,6 +370,79 @@ function statsTable(chart, metrics, series, unit) {
     el("tbody", {}, ...rows));
 }
 
+// -- the period shown ---------------------------------------------------------
+
+const SPAN_UNITS = { m: ["minute", 60], h: ["hour", 3600], d: ["day", 86400], w: ["week", 604800] };
+
+function parseSpan(text) {
+  const match = /^(\d+(?:\.\d+)?)\s*([mhdw])$/.exec(text.trim().toLowerCase());
+  if (!match || Number(match[1]) <= 0) return null;
+  return { span: `${match[1]}${match[2]}`, seconds: Number(match[1]) * SPAN_UNITS[match[2]][1] };
+}
+
+function periodLabel(period) {
+  if (period.span) {
+    const [, count, unit] = /^([\d.]+)([mhdw])$/.exec(period.span);
+    return `Last ${count} ${SPAN_UNITS[unit][0]}${Number(count) === 1 ? "" : "s"}`;
+  }
+  const format = (seconds) =>
+    new Date(seconds * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return `${format(period.start)} – ${format(period.end)}`;
+}
+
+// A time as the text a date-and-time field wants, in local time.
+function fieldTime(seconds) {
+  const date = new Date(seconds * 1000);
+  const pad = (number) => String(number).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function showPeriodPanel(open) {
+  $("#period-panel").hidden = !open;
+  $("#period-button").setAttribute("aria-expanded", String(open));
+  if (!open) return;
+  $("#period-error").textContent = "";
+  const period = state.period;
+  const end = period.span ? Date.now() / 1000 : period.end;
+  const start = period.span ? end - parseSpan(period.span).seconds : period.start;
+  $("#period-from").value = fieldTime(start);
+  $("#period-to").value = fieldTime(end);
+  $("#period-span").value = period.span || "";
+  for (const button of document.querySelectorAll("#period-panel [data-span]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.span === period.span));
+  }
+}
+
+function setPeriod(period, remember = true) {
+  if (remember) state.periodsBefore.push(state.period);
+  state.period = period;
+  // Only "the last so-long" is worth keeping for next time; a fixed stretch goes stale.
+  if (period.span) localStorage.setItem("solixmanager.period", period.span);
+  $("#period-button").textContent = periodLabel(period);
+  $("#period-back").hidden = state.periodsBefore.length === 0;
+  showPeriodPanel(false);
+  renderHistory();
+}
+
+// Zooms to the stretch of time dragged across on a graph.
+function zoomPlugin() {
+  return {
+    hooks: {
+      setSelect: (u) => {
+        const { left, width } = u.select;
+        if (width < 5) return;
+        const start = Math.floor(u.posToVal(left, "x"));
+        const end = Math.ceil(u.posToVal(left + width, "x"));
+        u.setSelect({ left: 0, width: 0, top: 0, height: 0 }, false);
+        // The selection is mirrored onto every graph; act on it once.
+        const current = state.period;
+        if (end - start < 60 || (current.start === start && current.end === end)) return;
+        setPeriod({ start, end });
+      },
+    },
+  };
+}
+
 let historyRender = 0;
 
 async function renderHistory() {
@@ -383,7 +459,10 @@ async function renderHistory() {
     return;
   }
   const base = `/api/v1/devices/${encodeURIComponent(id)}`;
-  const query = `range=${state.range}`;
+  const period = state.period;
+  const query = period.span
+    ? `range=${encodeURIComponent(period.span)}`
+    : `start=${period.start}&end=${period.end}`;
   let history, summary;
   try {
     [history, summary] = await Promise.all([
@@ -418,8 +497,14 @@ async function renderHistory() {
       // One time marker across every graph, so a moment can be read down the
       // page. There is no horizontal line: a height means nothing on another
       // graph's scale, and the box beside the pointer gives the values.
-      cursor: { y: false, sync: { key: "history", scales: ["x", null] } },
-      plugins: [tooltipPlugin(group.unit)],
+      // Dragging marks a stretch of time; zoomPlugin then loads that stretch
+      // afresh, at finer detail, instead of stretching the points already here.
+      cursor: {
+        y: false,
+        sync: { key: "history", scales: ["x", null] },
+        drag: { x: true, y: false, setScale: false },
+      },
+      plugins: [tooltipPlugin(group.unit), zoomPlugin()],
       // Values at the pointer are in the box beside it; the table below has the period's figures.
       legend: { show: false },
       scales: { x: { time: true, range: [history.start, history.end] } },
@@ -788,14 +873,44 @@ window.addEventListener("hashchange", () => {
   tabFromAddress();
   renderTab();
 });
-$("#ranges").addEventListener("click", (event) => {
-  if (!event.target.dataset.range) return;
-  state.range = event.target.dataset.range;
-  for (const button of document.querySelectorAll("#ranges button")) {
-    button.setAttribute("aria-pressed", String(button.dataset.range === state.range));
-  }
-  renderHistory();
+$("#period-button").addEventListener("click", () => showPeriodPanel($("#period-panel").hidden));
+$("#period-back").addEventListener("click", () => {
+  if (state.periodsBefore.length) setPeriod(state.periodsBefore.pop(), false);
 });
+$("#period-panel").addEventListener("click", (event) => {
+  if (event.target.dataset.span) setPeriod({ span: event.target.dataset.span });
+});
+$("#period-relative").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const parsed = parseSpan($("#period-span").value);
+  if (!parsed) {
+    $("#period-error").textContent = "Give a number and m, h, d or w, such as 45m or 10d.";
+    return;
+  }
+  setPeriod({ span: parsed.span });
+});
+$("#period-absolute").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const start = Math.floor(new Date($("#period-from").value).getTime() / 1000);
+  const end = Math.floor(new Date($("#period-to").value).getTime() / 1000);
+  if (!(start < end)) {
+    $("#period-error").textContent = "The start must be before the end.";
+    return;
+  }
+  setPeriod({ start, end });
+});
+// Clicking elsewhere, or Escape, closes the panel.
+document.addEventListener("click", (event) => {
+  if (!$("#period").contains(event.target)) showPeriodPanel(false);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") showPeriodPanel(false);
+});
+{
+  const remembered = parseSpan(localStorage.getItem("solixmanager.period") || "");
+  if (remembered) state.period = { span: remembered.span };
+  $("#period-button").textContent = periodLabel(state.period);
+}
 function resizeCharts() {
   for (const chart of state.charts) chart.setSize({ width: Math.max(200, chart.root.parentElement.clientWidth), height: 220 });
 }
@@ -820,7 +935,10 @@ setInterval(() => {
   if (state.pending.length > 0) loadPending();
 }, 3000);
 setInterval(() => {
-  if (state.tab === "history" && ["1h", "6h"].includes(state.range)) renderHistory();
+  // Keep a recent, moving period up to date, unless the user is busy choosing one.
+  const period = state.period;
+  const recent = period.span && parseSpan(period.span).seconds <= 6 * 3600;
+  if (state.tab === "history" && recent && $("#period-panel").hidden) renderHistory();
 }, 60000);
 
 tabFromAddress();
