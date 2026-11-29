@@ -33,6 +33,8 @@ class Daemon:
         self._clock = clock
         self._supervisor: Any = None
         self._maintenance: asyncio.Task[None] | None = None
+        #: Set to make the HTTP server listen again with the current settings.
+        self.rebind = asyncio.Event()
 
     async def start(self) -> None:
         _LOGGER.info("Storing telemetry in %s", self.config.database_path)
@@ -84,6 +86,13 @@ class Daemon:
     def now(self) -> float:
         return self._clock()
 
+    def request_rebind(self) -> None:
+        """Have the HTTP server start listening where the settings now say.
+
+        Delayed a moment so the request that asked for it gets its answer.
+        """
+        asyncio.get_running_loop().call_later(0.3, self.rebind.set)
+
     def pending(self) -> list[dict[str, Any]]:
         """Power stations found but not connected yet, such as ones awaiting approval."""
         return self._supervisor.pending() if self._supervisor is not None else []
@@ -104,22 +113,51 @@ class Daemon:
 
 
 async def run(config: Config) -> None:
-    """Run the daemon and its HTTP interface until interrupted."""
+    """Run the daemon and its HTTP interface until interrupted.
+
+    The HTTP server is restarted when network access is switched, so that it
+    listens on the right address. Devices stay connected throughout.
+    """
     import uvicorn
 
     from .api import create_app
 
     daemon = Daemon(config)
-    server = uvicorn.Server(
-        uvicorn.Config(
-            create_app(daemon),
-            host=config.server.host,
-            port=config.server.port,
-            log_config=None,
-            access_log=False,
-            # Live event streams never finish on their own.
-            timeout_graceful_shutdown=3,
-        )
-    )
-    _LOGGER.info("Listening on http://%s:%s", config.server.host, config.server.port)
-    await server.serve()
+    await daemon.start()
+    try:
+        while True:
+            daemon.rebind.clear()
+            host = config.server.bind_host
+            server = uvicorn.Server(
+                uvicorn.Config(
+                    create_app(daemon, manage_daemon=False),
+                    host=host,
+                    port=config.server.port,
+                    log_config=None,
+                    access_log=False,
+                    # Live event streams never finish on their own.
+                    timeout_graceful_shutdown=3,
+                )
+            )
+            _LOGGER.info("Listening on http://%s:%s", host, config.server.port)
+            if config.server.network_enabled:
+                _LOGGER.warning(
+                    "Other computers on the network can view this daemon%s",
+                    " and change device settings" if config.server.remote_control else "",
+                )
+            serving = asyncio.create_task(server.serve())
+            rebind = asyncio.create_task(daemon.rebind.wait())
+            try:
+                await asyncio.wait({serving, rebind}, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                rebind.cancel()
+            if serving.done():
+                serving.result()
+                return
+            _LOGGER.info("Network access changed; restarting the HTTP server")
+            # Live event streams never end by themselves; do not wait long for them.
+            server.config.timeout_graceful_shutdown = 1
+            server.should_exit = True
+            await serving
+    finally:
+        await daemon.stop()

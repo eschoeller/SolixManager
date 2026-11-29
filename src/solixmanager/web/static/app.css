@@ -198,3 +198,9 @@ table.chart-stats .swatch { display: inline-block; width: 0.9em; height: 0.25em;
 }
 #charts:not([data-columns="1"]) table.chart-stats .number { min-width: 4rem; }
 #charts:not([data-columns="1"]) table.chart-stats th, #charts:not([data-columns="1"]) table.chart-stats td { padding: 0.2rem 0.4rem; }
+
+.network .control { margin-bottom: 0.6rem; }
+.network code { background: var(--surface); border: 1px solid var(--border); border-radius: 4px; padding: 0.1rem 0.35rem; }
+.network .error { color: var(--bad); }
+.network .error:empty { display: none; }
+.network.busy { opacity: 0.5; pointer-events: none; }

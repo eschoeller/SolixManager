@@ -68,7 +68,17 @@ integrated from power. Users who already run a time-series system can scrape
 
 ## Security
 
-- The daemon binds to `127.0.0.1` by default.
-- Requests with a non-local `Host` or `Origin` header are rejected, so a web
-  page open in a browser cannot send commands to a device.
-- Binding to any other interface requires an API token.
+- The daemon binds to `127.0.0.1` by default. Network access is a switch
+  (`[server] network`, the System page, or `solixmanager network on`) that
+  makes it listen on every interface; the HTTP server is restarted in place
+  and devices stay connected.
+- A request is answered only if it is addressed to one of this computer's own
+  names or to a numeric address, and a browser request only if it comes from
+  the daemon's own pages. That keeps a web page open in a browser from
+  reaching the daemon, with network access on or off.
+- Every request is marked as local or remote by the address it came from.
+  Remote callers can read but not change device settings unless
+  `remote_control` is on, and can never change network settings. The check
+  sits in the service layer, so it covers the REST API and MCP alike.
+- There is no encryption and, by default, no password. A token is optional.
+  The design assumes a trusted local network.

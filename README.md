@@ -88,8 +88,9 @@ To add settings for another model, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 One Python daemon owns every Bluetooth connection, because a power station
 accepts only one at a time. The dashboard, menu bar app, MCP server and
-command line are all clients of the daemon's local HTTP interface, which only
-answers requests addressed to localhost unless a token is configured. See
+command line are all clients of the daemon's HTTP interface. It answers only
+this computer by default, and can be opened to the local network, view-only,
+with one switch. See
 [docs/architecture.md](docs/architecture.md).
 
 Platforms: macOS and Linux. Windows is untested.

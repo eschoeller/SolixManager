@@ -9,20 +9,32 @@ from __future__ import annotations
 
 import asyncio
 import math
+from contextvars import ContextVar
 from typing import Any, Protocol
 from urllib.parse import quote, urlencode
 
 from . import __version__, insights
 from .client import Client, DaemonError
+from .config import save_settings
 from .daemon import Daemon
 from .devices import ControlError, DeviceView
 from .devices.manager import describe
+from .network import urls
 from .ports import ports
 from .store import DeviceRecord
 from .timeparse import parse_span, resolve_period
 
 MAX_POINTS = 5000
 MAX_EVENTS = 1000
+
+
+#: Set for each request: whether it came from another computer.
+REMOTE_CLIENT: ContextVar[bool] = ContextVar("remote_client", default=False)
+
+REMOTE_CONTROL_OFF = (
+    "Changing settings from another computer is turned off. It can be turned on "
+    "under Network access on the System page, on the computer that runs SolixManager."
+)
 
 
 class ServiceError(Exception):
@@ -76,6 +88,10 @@ class Service(Protocol):
     async def control(self, device: str, name: str, value: str) -> dict[str, Any]: ...
     async def pending(self) -> list[dict[str, Any]]: ...
     async def retry_pending(self) -> dict[str, Any]: ...
+    async def network(self) -> dict[str, Any]: ...
+    async def set_network(
+        self, enabled: bool | None = None, remote_control: bool | None = None
+    ) -> dict[str, Any]: ...
 
 
 class LocalService:
@@ -104,8 +120,55 @@ class LocalService:
         except ValueError as error:
             raise ServiceError(400, str(error)) from error
 
+    def _may_control(self) -> bool:
+        return not REMOTE_CLIENT.get() or self._daemon.config.server.remote_control
+
     async def status(self) -> dict[str, Any]:
-        return {"version": __version__, **self._daemon.status()}
+        return {
+            "version": __version__,
+            **self._daemon.status(),
+            "network": await self.network(),
+            "client": {"remote": REMOTE_CLIENT.get(), "can_control": self._may_control()},
+        }
+
+    async def network(self) -> dict[str, Any]:
+        server = self._daemon.config.server
+        return {
+            "enabled": server.network_enabled,
+            "remote_control": server.remote_control,
+            # Set by an address in the configuration file, so not switchable here.
+            "locked": server.network_locked,
+            "token_required": bool(server.token),
+            "port": server.port,
+            "addresses": urls(server.port) if server.network_enabled else [],
+        }
+
+    async def set_network(
+        self, enabled: bool | None = None, remote_control: bool | None = None
+    ) -> dict[str, Any]:
+        if REMOTE_CLIENT.get():
+            raise ServiceError(
+                403, "Network access can only be changed on the computer that runs SolixManager."
+            )
+        server = self._daemon.config.server
+        was_enabled = server.network_enabled
+        if enabled is not None and enabled != server.network:
+            if server.network_locked:
+                raise ServiceError(
+                    409,
+                    "The configuration file sets the address to listen on, "
+                    "so network access cannot be switched here.",
+                )
+            server.network = enabled
+        if remote_control is not None:
+            server.remote_control = remote_control
+        if not server.network_enabled:
+            # So that switching access back on later starts from view-only.
+            server.remote_control = False
+        save_settings(self._daemon.config)
+        if server.network_enabled != was_enabled:
+            self._daemon.request_rebind()
+        return await self.network()
 
     async def devices(self) -> list[dict[str, Any]]:
         return [device_json(view) for view in self._manager.views()]
@@ -177,6 +240,8 @@ class LocalService:
         return self._store.events(device_id=device_id, limit=limit, before_id=before)
 
     async def control(self, device: str, name: str, value: str) -> dict[str, Any]:
+        if not self._may_control():
+            raise ServiceError(403, REMOTE_CONTROL_OFF)
         self._view(device)
         try:
             await self._manager.control(device, name, value)
@@ -280,4 +345,16 @@ class RemoteService:
 
     async def retry_pending(self) -> dict[str, Any]:
         result: dict[str, Any] = await self._call("POST", "/api/v1/pending/retry", {})
+        return result
+
+    async def network(self) -> dict[str, Any]:
+        result: dict[str, Any] = await self._call("GET", "/api/v1/system/network")
+        return result
+
+    async def set_network(
+        self, enabled: bool | None = None, remote_control: bool | None = None
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = await self._call(
+            "POST", "/api/v1/system/network", {"enabled": enabled, "remote_control": remote_control}
+        )
         return result

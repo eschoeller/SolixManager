@@ -56,7 +56,23 @@ are. Serial numbers are never exported.
 
 ## Access
 
-Requests must be addressed to localhost, and cross-site browser requests are
-refused. To listen on another interface, set `host` and a `token` under
-`[server]` in the configuration; clients then send
+By default only programs on the same computer can connect. Requests must be
+addressed to this computer by one of its own names or addresses, and
+cross-site browser requests are refused.
+
+With network access switched on (see
+[running.md](running.md#using-it-from-other-computers)), other computers on
+the local network can read everything here. They cannot change device
+settings (`POST .../controls/...` answers 403) unless that is allowed too, and
+they can never change the network settings themselves.
+
+| Method | Path | Returns |
+|--------|------|---------|
+| GET | `/api/v1/system/network` | Whether network access is on, what other computers may do, and the addresses to use |
+| POST | `/api/v1/system/network` | Switch it; body `{"enabled": true, "remote_control": false}`, either field optional. Same computer only |
+
+`/api/v1/status` includes this as `network`, and `client` says whether the
+caller is another computer and whether it may change settings.
+
+If `token` is set under `[server]`, every client must also send
 `Authorization: Bearer <token>`.

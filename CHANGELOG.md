@@ -31,6 +31,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Network access is now a switch, off by default. Turn it on from the System
+  page, with `solixmanager network on`, or with `[server] network = true`,
+  and other computers on the local network can use the dashboard, API,
+  metrics and MCP endpoint. It applies at once without disconnecting devices.
+- Other computers are view-only: they cannot change device settings unless
+  that is allowed as well, and can never change the network settings.
+- A token is no longer required to listen on the network; it is optional.
+  The daemon instead answers only to its own names and addresses, which is
+  what keeps web pages in a browser from reaching it.
 - History graphs can be laid out one, two or three to a row; the choice is
   remembered, and a narrow window falls back to fewer columns.
 - History graphs show a box beside the pointer with the time and every
