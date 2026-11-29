@@ -20,3 +20,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   device settings, event log and system page, with a device picker.
 - `--backfill HOURS` gives new simulated devices history, for demos and
   development.
+- MCP server for AI agents at `/mcp`, plus `solixmanager mcp` as a stdio bridge
+  to the running daemon. Read-only unless `mcp.allow_control` is set.
+- Runtime estimate (`/api/v1/devices/{id}/estimate` and the `estimate_runtime`
+  tool): can this battery carry a given load for a given time.

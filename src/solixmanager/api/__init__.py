@@ -5,42 +5,24 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, Query, Response
-from fastapi.responses import StreamingResponse
+from fastapi import FastAPI, Query, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
-from .. import __version__, insights
+from .. import __version__
 from ..daemon import Daemon
-from ..devices import ControlError, DeviceView
-from ..devices.manager import describe
-from ..store import DeviceRecord
+from ..service import LocalService, ServiceError, device_json
 from .metrics import make_registry, render
 from .security import LocalOnlyMiddleware
-from .timeparse import parse_span, resolve_period
 
 KEEPALIVE_SECONDS = 15
 
 
 class ControlRequest(BaseModel):
     value: str
-
-
-def device_json(view: DeviceView, detail: bool = False) -> dict[str, Any]:
-    data: dict[str, Any] = {
-        "id": view.slug,
-        "model": view.model,
-        "name": view.name,
-        "state": view.state.value,
-        "last_update": view.last_update,
-        "telemetry": view.telemetry,
-    }
-    if detail:
-        data["serial"] = view.serial
-        data.update(describe(view))
-    return data
 
 
 def sse(event: dict[str, Any]) -> str:
@@ -64,15 +46,20 @@ async def event_stream(
 
 
 def create_app(daemon: Daemon, manage_daemon: bool = True) -> FastAPI:
+    from ..mcp_server import build_server, http_routes
+
+    service = LocalService(daemon)
+    mcp_server = build_server(service, allow_control=daemon.config.mcp.allow_control)
+    mcp_routes = http_routes(mcp_server, daemon.config)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        if manage_daemon:
-            await daemon.start()
-        try:
-            yield
-        finally:
+        async with AsyncExitStack() as stack:
+            await stack.enter_async_context(mcp_server.session_manager.run())
             if manage_daemon:
-                await daemon.stop()
+                await daemon.start()
+                stack.push_async_callback(daemon.stop)
+            yield
 
     app = FastAPI(
         title="SolixManager",
@@ -82,38 +69,24 @@ def create_app(daemon: Daemon, manage_daemon: bool = True) -> FastAPI:
     )
     app.add_middleware(LocalOnlyMiddleware, token=daemon.config.server.token)
     app.state.daemon = daemon
+    app.state.mcp_server = mcp_server
     registry = make_registry(daemon.manager)
-    manager, store = daemon.manager, daemon.store
 
-    def view_or_404(device: str) -> DeviceView:
-        view = manager.view(device)
-        if view is None:
-            raise HTTPException(404, f"No device with id '{device}'")
-        return view
-
-    def record_or_404(device: str) -> DeviceRecord:
-        record = manager.record(device)
-        if record is None:
-            raise HTTPException(404, f"No device with id '{device}'")
-        return record
-
-    def period(span: str | None, start: str | None, end: str | None) -> tuple[float, float]:
-        try:
-            return resolve_period(daemon.now(), span, start, end)
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
+    @app.exception_handler(ServiceError)
+    async def service_error(request: Request, error: ServiceError) -> JSONResponse:
+        return JSONResponse({"detail": error.message}, status_code=error.status)
 
     @app.get("/api/v1/status")
-    def status() -> dict[str, Any]:
-        return {"version": __version__, **daemon.status()}
+    async def status() -> dict[str, Any]:
+        return await service.status()
 
     @app.get("/api/v1/devices")
-    def devices() -> list[dict[str, Any]]:
-        return [device_json(view) for view in manager.views()]
+    async def devices() -> list[dict[str, Any]]:
+        return await service.devices()
 
     @app.get("/api/v1/devices/{device}")
-    def device_detail(device: str) -> dict[str, Any]:
-        return device_json(view_or_404(device), detail=True)
+    async def device_detail(device: str) -> dict[str, Any]:
+        return await service.device(device)
 
     @app.get("/api/v1/devices/{device}/history")
     async def history(
@@ -123,24 +96,11 @@ def create_app(daemon: Daemon, manage_daemon: bool = True) -> FastAPI:
         start: Annotated[str | None, Query(description="Unix seconds or ISO 8601")] = None,
         end: Annotated[str | None, Query(description="Unix seconds or ISO 8601")] = None,
         step: Annotated[str | None, Query(description="Bucket size, e.g. 60s or 5m")] = None,
+        points: Annotated[
+            int | None, Query(ge=1, le=5000, description="Aim for this many points")
+        ] = None,
     ) -> dict[str, Any]:
-        record = record_or_404(device)
-        begin, stop = period(span, start, end)
-        try:
-            step_seconds = int(parse_span(step)) if step else None
-        except ValueError as error:
-            raise HTTPException(400, str(error)) from error
-        keys = [key.strip() for key in metrics.split(",") if key.strip()]
-        if not keys:
-            raise HTTPException(400, "Name at least one metric")
-        series = await asyncio.to_thread(store.history, record.id, keys, begin, stop, step_seconds)
-        return {
-            "device": device,
-            "start": begin,
-            "end": stop,
-            "columns": ["time", "average", "minimum", "maximum"],
-            "series": series,
-        }
+        return await service.history(device, metrics.split(","), span, start, end, step, points)
 
     @app.get("/api/v1/devices/{device}/summary")
     async def summary(
@@ -149,28 +109,27 @@ def create_app(daemon: Daemon, manage_daemon: bool = True) -> FastAPI:
         start: str | None = None,
         end: str | None = None,
     ) -> dict[str, Any]:
-        record = record_or_404(device)
-        begin, stop = period(span or (None if start else "24h"), start, end)
-        return await asyncio.to_thread(insights.summary, store, record, begin, stop)
+        return await service.summary(device, span, start, end)
+
+    @app.get("/api/v1/devices/{device}/estimate")
+    async def estimate(
+        device: str,
+        load_watts: Annotated[float | None, Query(description="Planned load")] = None,
+        hours: Annotated[float | None, Query(description="How long it must last")] = None,
+    ) -> dict[str, Any]:
+        return await service.estimate(device, load_watts, hours)
 
     @app.post("/api/v1/devices/{device}/controls/{name}")
     async def control(device: str, name: str, request: ControlRequest) -> dict[str, Any]:
-        view_or_404(device)
-        try:
-            await manager.control(device, name, request.value)
-        except ControlError as error:
-            message = str(error)
-            raise HTTPException(409 if "not connected" in message else 400, message) from error
-        return {"device": device, "control": name, "value": request.value}
+        return await service.control(device, name, request.value)
 
     @app.get("/api/v1/events")
-    def events(
+    async def events(
         device: str | None = None,
         limit: Annotated[int, Query(ge=1, le=1000)] = 100,
         before: int | None = None,
     ) -> list[dict[str, Any]]:
-        device_id = record_or_404(device).id if device else None
-        return store.events(device_id=device_id, limit=limit, before_id=before)
+        return await service.events(device, limit, before)
 
     @app.get("/api/v1/stream")
     def stream() -> StreamingResponse:
@@ -183,6 +142,8 @@ def create_app(daemon: Daemon, manage_daemon: bool = True) -> FastAPI:
     @app.get("/metrics", include_in_schema=False)
     def metrics() -> Response:
         return Response(render(registry), media_type="text/plain; version=0.0.4; charset=utf-8")
+
+    app.router.routes.extend(mcp_routes)
 
     from ..web import mount_web
 
