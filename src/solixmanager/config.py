@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import dataclasses
+import json
+import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import platformdirs
+
+from .network import ALL_INTERFACES, LOOPBACK_HOSTS
 
 APP_NAME = "solixmanager"
 
@@ -19,9 +23,33 @@ class ConfigError(ValueError):
 
 @dataclass
 class ServerConfig:
+    #: Address to listen on. Leave it alone and use ``network`` instead, unless
+    #: the daemon must listen on one particular interface.
     host: str = "127.0.0.1"
     port: int = 8377
+    #: Let other computers on the local network view this daemon.
+    network: bool = False
+    #: Let those other computers change device settings too.
+    remote_control: bool = False
+    #: Optional. When set, every request must carry it.
     token: str | None = None
+    #: Extra names this daemon is reached by, such as one a reverse proxy uses.
+    allowed_hosts: list[str] = field(default_factory=list)
+
+    @property
+    def network_locked(self) -> bool:
+        """The configuration file names an address itself, so ``network`` does not apply."""
+        return self.host not in LOOPBACK_HOSTS
+
+    @property
+    def network_enabled(self) -> bool:
+        return self.network or self.network_locked
+
+    @property
+    def bind_host(self) -> str:
+        if self.network_locked or not self.network:
+            return self.host
+        return ALL_INTERFACES
 
 
 @dataclass
@@ -67,6 +95,8 @@ class Config:
     devices: DevicesConfig = field(default_factory=DevicesConfig)
     logging: LoggingConfig = field(default_factory=LoggingConfig)
     mcp: McpConfig = field(default_factory=McpConfig)
+    #: Where choices made in the interface are kept, beside the configuration file.
+    settings_file: Path | None = field(default=None, repr=False)
 
     @property
     def database_path(self) -> Path:
@@ -101,7 +131,7 @@ def _build(cls: type[Any], data: dict[str, Any], section: str) -> Any:
 
 
 def parse_config(data: dict[str, Any]) -> Config:
-    sections = {f.name: f for f in dataclasses.fields(Config)}
+    sections = {f.name: f for f in dataclasses.fields(Config) if f.name != "settings_file"}
     unknown = set(data) - set(sections)
     if unknown:
         raise ConfigError(f"Unknown section(s): {', '.join(sorted(unknown))}")
@@ -112,9 +142,42 @@ def parse_config(data: dict[str, Any]) -> Config:
         setattr(config, name, _build(type(getattr(config, name)), value, name))
     if not 0 < config.server.port < 65536:
         raise ConfigError("[server] port must be between 1 and 65535")
-    if config.server.host not in ("127.0.0.1", "localhost", "::1") and not config.server.token:
-        raise ConfigError("[server] token is required when host is not a loopback address")
     return config
+
+
+#: Settings that can be changed from the interface, by section.
+SAVED_SETTINGS = {"server": ("network", "remote_control")}
+
+
+def apply_saved_settings(config: Config) -> None:
+    """Apply choices made in the interface; they take precedence over the file."""
+    path = config.settings_file
+    if path is None or not path.exists():
+        return
+    try:
+        saved = json.loads(path.read_text())
+    except (OSError, ValueError) as error:
+        raise ConfigError(f"{path}: {error}") from error
+    for section, names in SAVED_SETTINGS.items():
+        values = saved.get(section, {}) if isinstance(saved, dict) else {}
+        for name in names:
+            if isinstance(values.get(name), bool):
+                setattr(getattr(config, section), name, values[name])
+
+
+def save_settings(config: Config) -> None:
+    """Remember choices made in the interface for the next start."""
+    path = config.settings_file
+    if path is None:
+        return
+    saved = {
+        section: {name: getattr(getattr(config, section), name) for name in names}
+        for section, names in SAVED_SETTINGS.items()
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(saved, indent=2) + "\n")
+    os.replace(temporary, path)
 
 
 def load_config(path: Path | None = None) -> Config:
@@ -124,10 +187,14 @@ def load_config(path: Path | None = None) -> Config:
     if not path.exists():
         if explicit:
             raise ConfigError(f"Configuration file not found: {path}")
-        return Config()
-    try:
-        with path.open("rb") as handle:
-            data = tomllib.load(handle)
-    except tomllib.TOMLDecodeError as error:
-        raise ConfigError(f"{path}: {error}") from error
-    return parse_config(data)
+        config = Config()
+    else:
+        try:
+            with path.open("rb") as handle:
+                data = tomllib.load(handle)
+        except tomllib.TOMLDecodeError as error:
+            raise ConfigError(f"{path}: {error}") from error
+        config = parse_config(data)
+    config.settings_file = path.parent / "settings.json"
+    apply_saved_settings(config)
+    return config

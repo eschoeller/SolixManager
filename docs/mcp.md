@@ -51,3 +51,7 @@ allow_control = true
 
 The stdio bridge reads the same setting from the configuration of the
 machine it runs on.
+
+An agent on another computer, connecting over the network, is still refused
+unless changes from other computers are allowed as well; see
+[running.md](running.md#using-it-from-other-computers).

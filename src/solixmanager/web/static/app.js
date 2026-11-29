@@ -11,6 +11,8 @@ const state = {
   range: "6h",
   charts: [],
   columns: 1,
+  // Whether this browser may change device settings; other computers may not by default.
+  canControl: true,
   pending: [],
 };
 
@@ -453,6 +455,11 @@ function renderSettings() {
       : `SolixManager does not have a settings description for the ${detail.model} yet, so it is read-only.`;
     container.append(el("p", { class: "muted" }, reason));
   }
+  if (detail.controls.length > 0 && !state.canControl) {
+    container.append(el("p", { class: "muted" },
+      "Settings cannot be changed from this computer. That can be turned on under Network access " +
+      "on the System page, on the computer that runs SolixManager."));
+  }
   if (detail.controls.length > 0 && !connected) {
     container.append(el("p", { class: "muted" }, "Settings can be changed once the device is connected."));
   }
@@ -463,7 +470,7 @@ function renderSettings() {
       buttons.append(
         el("button", {
           "aria-pressed": String(option === control.value),
-          disabled: connected ? false : "",
+          disabled: connected && state.canControl ? false : "",
           onclick: async (event) => {
             error.textContent = "";
             if (detail.id !== state.selected || state.detail !== detail) return;
@@ -564,6 +571,84 @@ async function renderSystem() {
   $("#system-info tbody").replaceChildren(
     ...rows.map(([label, value]) => el("tr", {}, el("th", { scope: "row" }, label), el("td", {}, value))),
   );
+  renderNetwork(status.network, status.client);
+}
+
+// Who may connect: this computer only, or the local network as well.
+function renderNetwork(network, client) {
+  const box = $("#network");
+  const error = el("div", { class: "error" });
+  const local = !client.remote;
+
+  async function change(body) {
+    error.textContent = "";
+    try {
+      await api("/api/v1/system/network", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    } catch (failure) {
+      error.textContent = failure.message;
+      return;
+    }
+    // Switching access restarts the listener, which can take a few seconds
+    // while open connections close. Keep asking until it answers again.
+    box.classList.add("busy");
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      try {
+        await api("/api/v1/system/network");
+        break;
+      } catch (failure) {
+        // Not back yet.
+      }
+    }
+    box.classList.remove("busy");
+    notice("");
+    renderSystem();
+  }
+
+  const choice = (label, pressed, body, enabled) =>
+    el("button", { "aria-pressed": String(pressed), disabled: enabled ? false : "", onclick: () => change(body) }, label);
+  const switchable = local && !network.locked;
+  const access = el("div", { class: "control" },
+    el("div", { class: "name" }, "Who can connect"),
+    el("div", { class: "segmented", role: "group", "aria-label": "Who can connect" },
+      choice("This computer only", !network.enabled, { enabled: false }, switchable),
+      choice("Local network", network.enabled, { enabled: true }, switchable)));
+  const parts = [access];
+
+  if (network.enabled) {
+    parts.push(el("div", { class: "control" },
+      el("div", { class: "name" }, "Other computers may"),
+      el("div", { class: "segmented", role: "group", "aria-label": "What other computers may do" },
+        choice("View only", !network.remote_control, { remote_control: false }, local),
+        choice("View and change settings", network.remote_control, { remote_control: true }, local))));
+    const addresses = el("p", {}, "Reach it from another computer at ");
+    network.addresses.forEach((address, index) => {
+      if (index) addresses.append(" or ");
+      addresses.append(el("code", {}, address));
+    });
+    parts.push(addresses);
+    parts.push(el("p", { class: "muted" },
+      "Anyone on this network can open these addresses" +
+      (network.token_required ? " if they have the token" : "") +
+      ". Traffic is not encrypted: use this on a network you trust, and never expose it to the internet."));
+  } else {
+    parts.push(el("p", { class: "muted" },
+      "Only programs on this computer can reach SolixManager. Choose Local network to open the dashboard, " +
+      "API, metrics and MCP endpoint to other computers on your network."));
+  }
+  if (network.locked) {
+    parts.push(el("p", { class: "muted" },
+      "The configuration file sets the address to listen on, so this cannot be switched here."));
+  } else if (!local) {
+    parts.push(el("p", { class: "muted" },
+      "These choices can only be changed on the computer that runs SolixManager."));
+  }
+  parts.push(error);
+  box.replaceChildren(...parts);
 }
 
 // -- power stations waiting for approval --------------------------------------
@@ -635,6 +720,8 @@ function renderTab() {
 
 async function refresh() {
   try {
+    const status = await api("/api/v1/status");
+    state.canControl = !status.client || status.client.can_control;
     await loadDevices();
     if (state.selected) await selectDevice(state.selected);
     else {

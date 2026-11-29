@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
-from .client import Client, DaemonError
-from .config import Config, ConfigError, load_config
+from .client import Client, DaemonError, DaemonUnavailable
+from .config import Config, ConfigError, load_config, save_settings
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -43,6 +43,15 @@ def build_parser() -> argparse.ArgumentParser:
     service.add_argument("action", choices=["install", "uninstall", "status"])
     commands.add_parser("status", help="show the state of the running daemon")
     commands.add_parser("devices", help="list devices known to the running daemon")
+    network = commands.add_parser(
+        "network", help="show or change whether other computers on the network can connect"
+    )
+    network.add_argument("action", nargs="?", choices=["status", "on", "off"], default="status")
+    network.add_argument(
+        "--allow-control",
+        action=argparse.BooleanOptionalAction,
+        help="let other computers change device settings too",
+    )
     setting = commands.add_parser("set", help="change a device setting")
     setting.add_argument("device", help="device id, as shown by 'devices'")
     setting.add_argument("setting", help="setting name, e.g. display_mode")
@@ -112,6 +121,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         server = build_server(RemoteService(client), allow_control=config.mcp.allow_control)
         asyncio.run(server.run_stdio_async())
         return 0
+    if args.command == "network":
+        return network_command(config, client, args)
     try:
         if args.command == "status":
             print_status(client.get("/api/v1/status"))
@@ -125,6 +136,63 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"solixmanager: {error}", file=sys.stderr)
         return 1
     return 0
+
+
+def network_command(config: Config, client: Client, args: argparse.Namespace) -> int:
+    enabled = {"on": True, "off": False}.get(args.action)
+    changing = enabled is not None or args.allow_control is not None
+    try:
+        if changing:
+            body = {"enabled": enabled, "remote_control": args.allow_control}
+            state = client.post("/api/v1/system/network", body)
+        else:
+            state = client.get("/api/v1/system/network")
+    except DaemonUnavailable:
+        # Not running: record the choice for the next start.
+        if enabled is not None:
+            if config.server.network_locked:
+                print(
+                    "solixmanager: the configuration file sets the address to listen on, "
+                    "so network access cannot be switched here.",
+                    file=sys.stderr,
+                )
+                return 1
+            config.server.network = enabled
+        if args.allow_control is not None:
+            config.server.remote_control = args.allow_control
+        if changing:
+            save_settings(config)
+        print(
+            "The daemon is not running"
+            + ("; this applies when it next starts." if changing else ".")
+        )
+        state = {
+            "enabled": config.server.network_enabled,
+            "remote_control": config.server.remote_control,
+            "token_required": bool(config.server.token),
+            "addresses": [],
+        }
+    except DaemonError as error:
+        print(f"solixmanager: {error}", file=sys.stderr)
+        return 1
+    print_network(state)
+    return 0
+
+
+def print_network(state: dict[str, Any]) -> None:
+    if not state["enabled"]:
+        print("Network access: off. Only this computer can connect.")
+        return
+    print("Network access: on. Other computers on the local network can view this daemon.")
+    for address in state["addresses"]:
+        print(f"  {address}")
+    print(
+        "Changing device settings from other computers: "
+        + ("allowed." if state["remote_control"] else "not allowed.")
+    )
+    if state["token_required"]:
+        print("A token is required; see [server] token in the configuration file.")
+    print("Traffic is not encrypted. Use this on a network you trust, never the internet.")
 
 
 def print_status(status: dict[str, Any]) -> None:

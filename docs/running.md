@@ -51,6 +51,53 @@ SolixManager fall back to it when the button is not pressed, set
 `legacy_fallback = true` under `[devices]`. It is off by default: the button
 is the power station's own way of asking for consent.
 
+## Using it from other computers
+
+Out of the box only the computer running SolixManager can connect to it. To
+open the dashboard, API, Prometheus metrics and MCP endpoint to other
+computers on your local network, use any one of:
+
+- the System page of the dashboard, under "Network access";
+- `solixmanager network on` (and `solixmanager network off`);
+- `network = true` under `[server]` in the configuration file.
+
+The first two take effect at once, without disconnecting devices, and are
+remembered. `solixmanager network` shows the current state and the addresses
+to use, such as `http://mycomputer.local:8377`.
+
+Other computers can look but not touch: they cannot change device settings.
+To allow that, choose "View and change settings" on the System page or run
+`solixmanager network on --allow-control`. Only the computer running
+SolixManager can change these choices.
+
+What to expect, and what not to:
+
+- No password is needed. Anyone on the network can see battery level and
+  power readings, as with most home monitoring tools.
+- Nothing is encrypted. Use it on a network you trust. Do not forward its
+  port from your router or otherwise expose it to the internet; for access
+  from elsewhere use a VPN.
+- If you put it behind a reverse proxy under another name, list that name in
+  `allowed_hosts`, or the daemon will refuse requests addressed to it. Note
+  that requests arriving through a proxy on the same computer count as local.
+- A `token` can be set under `[server]` if you want a password anyway.
+  Browsers then sign in once at `/login?token=...`.
+
+Point other tools at the address shown:
+
+```yaml
+# Prometheus
+scrape_configs:
+  - job_name: solixmanager
+    static_configs:
+      - targets: ["mycomputer.local:8377"]
+```
+
+```sh
+# An MCP client on another computer
+claude mcp add --transport http solixmanager http://mycomputer.local:8377/mcp
+```
+
 ## Things to know about power stations
 
 - A power station accepts one Bluetooth connection. While SolixManager is
@@ -69,9 +116,12 @@ The configuration file is optional. Its default location is
 
 ```toml
 [server]
-host = "127.0.0.1"     # a token is required for anything else
 port = 8377
-# token = "..."
+network = false        # true lets other computers on the local network view it
+remote_control = false # true lets them change device settings too
+# token = "..."        # optional: every client must then send it
+# allowed_hosts = []   # extra names it is reached by, e.g. behind a reverse proxy
+# host = "192.168.1.20"  # listen on one address only, instead of 'network'
 
 [storage]
 raw_days = 7           # every reading

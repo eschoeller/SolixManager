@@ -16,13 +16,18 @@ from .. import __version__
 from ..daemon import Daemon
 from ..service import LocalService, ServiceError, device_json
 from .metrics import make_registry, render
-from .security import LocalOnlyMiddleware
+from .security import AccessMiddleware
 
 KEEPALIVE_SECONDS = 15
 
 
 class ControlRequest(BaseModel):
     value: str
+
+
+class NetworkRequest(BaseModel):
+    enabled: bool | None = None
+    remote_control: bool | None = None
 
 
 def sse(event: dict[str, Any]) -> str:
@@ -67,7 +72,7 @@ def create_app(daemon: Daemon, manage_daemon: bool = True) -> FastAPI:
         description="Local interface to Anker SOLIX power stations.",
         lifespan=lifespan,
     )
-    app.add_middleware(LocalOnlyMiddleware, token=daemon.config.server.token)
+    app.add_middleware(AccessMiddleware, server=daemon.config.server)
     app.state.daemon = daemon
     app.state.mcp_server = mcp_server
     registry = make_registry(daemon.manager)
@@ -120,6 +125,16 @@ def create_app(daemon: Daemon, manage_daemon: bool = True) -> FastAPI:
     @app.post("/api/v1/devices/{device}/controls/{name}")
     async def control(device: str, name: str, request: ControlRequest) -> dict[str, Any]:
         return await service.control(device, name, request.value)
+
+    @app.get("/api/v1/system/network")
+    async def network() -> dict[str, Any]:
+        """Whether other computers on the network may view and control this daemon."""
+        return await service.network()
+
+    @app.post("/api/v1/system/network")
+    async def set_network(body: NetworkRequest) -> dict[str, Any]:
+        """Switch network access. Only accepted from the computer the daemon runs on."""
+        return await service.set_network(body.enabled, body.remote_control)
 
     @app.get("/api/v1/pending")
     async def pending() -> list[dict[str, Any]]:

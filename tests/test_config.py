@@ -46,7 +46,6 @@ def test_file_overrides_defaults(tmp_path: Path) -> None:
         ({"server": {"prot": 1}}, "Unknown setting"),
         ({"server": 5}, "must be a table"),
         ({"server": {"port": 0}}, "between 1 and 65535"),
-        ({"server": {"host": "0.0.0.0"}}, "token is required"),
         ({"storage": {"path": 5}}, "path string"),
     ],
 )
