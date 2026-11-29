@@ -62,12 +62,40 @@
 
     <section id="history" data-panel hidden>
       <div class="toolbar">
-        <div id="ranges" class="segmented" role="group" aria-label="Period">
-          <button data-range="1h">1 hour</button>
-          <button data-range="6h" aria-pressed="true">6 hours</button>
-          <button data-range="24h">24 hours</button>
-          <button data-range="7d">7 days</button>
-          <button data-range="30d">30 days</button>
+        <div id="period" class="period">
+          <button id="period-button" aria-haspopup="dialog" aria-expanded="false">Last 6 hours</button>
+          <button id="period-back" title="Go back to the period shown before" hidden>Zoom out</button>
+          <div id="period-panel" class="period-panel" role="dialog" aria-label="Choose a period" hidden>
+            <div class="quick">
+              <h3>Quick ranges</h3>
+              <button data-span="15m">Last 15 minutes</button>
+              <button data-span="1h">Last 1 hour</button>
+              <button data-span="3h">Last 3 hours</button>
+              <button data-span="6h">Last 6 hours</button>
+              <button data-span="12h">Last 12 hours</button>
+              <button data-span="24h">Last 24 hours</button>
+              <button data-span="2d">Last 2 days</button>
+              <button data-span="7d">Last 7 days</button>
+              <button data-span="30d">Last 30 days</button>
+              <button data-span="90d">Last 90 days</button>
+            </div>
+            <div class="custom">
+              <h3>Last…</h3>
+              <form id="period-relative">
+                <input id="period-span" aria-label="How far back" placeholder="e.g. 45m, 36h, 10d" autocomplete="off" size="16">
+                <button>Apply</button>
+              </form>
+              <p class="muted">A number and m, h, d or w.</p>
+              <h3>From and to</h3>
+              <form id="period-absolute">
+                <label>From <input id="period-from" type="datetime-local" required></label>
+                <label>To <input id="period-to" type="datetime-local" required></label>
+                <button>Apply</button>
+              </form>
+              <p id="period-error" class="error"></p>
+              <p class="muted">Or drag across any graph to zoom in.</p>
+            </div>
+          </div>
         </div>
         <div id="columns" class="segmented" role="group" aria-label="Graphs per row">
           <button data-columns="1" aria-pressed="true" title="One graph per row">1 column</button>

@@ -204,3 +204,30 @@ table.chart-stats .swatch { display: inline-block; width: 0.9em; height: 0.25em;
 .network .error { color: var(--bad); }
 .network .error:empty { display: none; }
 .network.busy { opacity: 0.5; pointer-events: none; }
+
+.period { position: relative; display: flex; gap: 0.4rem; }
+#period-button::after { content: " ▾"; color: var(--muted); }
+.period-panel {
+  position: absolute; top: calc(100% + 0.4rem); left: 0; z-index: 20;
+  display: flex; gap: 1.5rem; padding: 1rem;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.2);
+}
+.period-panel[hidden] { display: none; }
+.period-panel h3 { margin: 0 0 0.4rem; font-size: 0.85rem; font-weight: 500; color: var(--muted); }
+.period-panel .quick { display: flex; flex-direction: column; gap: 0.15rem; min-width: 11rem; }
+.period-panel .quick button { text-align: left; border-color: transparent; }
+.period-panel .quick button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.period-panel .custom { min-width: 15rem; }
+.period-panel form { display: flex; flex-wrap: wrap; align-items: end; gap: 0.5rem; margin-bottom: 0.3rem; }
+.period-panel label { display: flex; flex-direction: column; font-size: 0.85rem; color: var(--muted); gap: 0.15rem; }
+.period-panel input {
+  font: inherit; color: inherit; background: var(--bg);
+  border: 1px solid var(--border); border-radius: 6px; padding: 0.3rem 0.5rem;
+}
+.period-panel .custom h3:not(:first-child) { margin-top: 0.9rem; }
+.period-panel .error { color: var(--bad); font-size: 0.85rem; margin: 0.3rem 0; }
+.period-panel .error:empty { display: none; }
+.period-panel p.muted { font-size: 0.8rem; margin: 0.2rem 0; }
+.u-select { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+@media (max-width: 600px) { .period-panel { flex-direction: column; } }
