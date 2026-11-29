@@ -10,6 +10,7 @@ const state = {
   tab: "overview",
   range: "6h",
   charts: [],
+  columns: 1,
   pending: [],
 };
 
@@ -410,7 +411,7 @@ async function renderHistory() {
       continue;
     }
     const options = {
-      width: Math.max(300, holder.clientWidth),
+      width: Math.max(200, holder.clientWidth),
       height: 220,
       // One time marker across every graph, so a moment can be read down the
       // page. There is no horizontal line: a height means nothing on another
@@ -708,9 +709,25 @@ $("#ranges").addEventListener("click", (event) => {
   }
   renderHistory();
 });
-window.addEventListener("resize", () => {
-  for (const chart of state.charts) chart.setSize({ width: Math.max(300, chart.root.parentElement.clientWidth), height: 220 });
+function resizeCharts() {
+  for (const chart of state.charts) chart.setSize({ width: Math.max(200, chart.root.parentElement.clientWidth), height: 220 });
+}
+
+// How many graphs sit side by side; remembered between visits.
+function setColumns(count) {
+  state.columns = [1, 2, 3].includes(count) ? count : 1;
+  localStorage.setItem("solixmanager.columns", String(state.columns));
+  $("#charts").dataset.columns = String(state.columns);
+  for (const button of document.querySelectorAll("#columns button")) {
+    button.setAttribute("aria-pressed", String(Number(button.dataset.columns) === state.columns));
+  }
+  resizeCharts();
+}
+$("#columns").addEventListener("click", (event) => {
+  if (event.target.dataset.columns) setColumns(Number(event.target.dataset.columns));
 });
+setColumns(Number(localStorage.getItem("solixmanager.columns")));
+window.addEventListener("resize", resizeCharts);
 setInterval(renderHeader, 1000);
 setInterval(() => {
   if (state.pending.length > 0) loadPending();

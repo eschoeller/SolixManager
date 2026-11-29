@@ -31,6 +31,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- History graphs can be laid out one, two or three to a row; the choice is
+  remembered, and a narrow window falls back to fewer columns.
 - History graphs show a box beside the pointer with the time and every
   line's value there, and the time marker is shared across all graphs. Under
   each graph a compact table gives every line's last value, then its

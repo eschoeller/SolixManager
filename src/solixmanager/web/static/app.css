@@ -180,3 +180,21 @@ table.chart-stats tbody tr:hover { background: var(--bg); }
 table.chart-stats tbody tr.off { opacity: 0.4; }
 table.chart-stats .number { text-align: right; font-variant-numeric: tabular-nums; }
 table.chart-stats .swatch { display: inline-block; width: 0.9em; height: 0.25em; border-radius: 2px; margin-right: 0.5em; vertical-align: middle; }
+
+/* Graphs side by side. The page widens to make room, and a narrow window
+   goes back to one column whatever was chosen. */
+#charts { display: grid; grid-template-columns: minmax(0, 1fr); column-gap: 1rem; align-items: start; }
+.chart { min-width: 0; }
+@media (min-width: 900px) {
+  #charts[data-columns="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  main:has(#history:not([hidden]) #charts[data-columns="2"]) { max-width: 1800px; }
+}
+@media (min-width: 1300px) {
+  #charts[data-columns="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  main:has(#history:not([hidden]) #charts[data-columns="3"]) { max-width: 2600px; }
+}
+@media (min-width: 900px) and (max-width: 1299px) {
+  #charts[data-columns="3"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+#charts:not([data-columns="1"]) table.chart-stats .number { min-width: 4rem; }
+#charts:not([data-columns="1"]) table.chart-stats th, #charts:not([data-columns="1"]) table.chart-stats td { padding: 0.2rem 0.4rem; }
