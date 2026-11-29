@@ -116,7 +116,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "status":
             print_status(client.get("/api/v1/status"))
         elif args.command == "devices":
-            print_devices(client.get("/api/v1/devices"))
+            print_devices(client.get("/api/v1/devices"), client.get("/api/v1/pending"))
         elif args.command == "set":
             path = f"/api/v1/devices/{args.device}/controls/{args.setting}"
             client.post(path, {"value": args.value})
@@ -138,9 +138,30 @@ def print_status(status: dict[str, Any]) -> None:
         print(f"  {table}: {count:,}")
 
 
-def print_devices(devices: list[dict[str, Any]]) -> None:
+def pending_message(entry: dict[str, Any]) -> str:
+    """Say in words what a found-but-unconnected power station is waiting for."""
+    name = entry["name"]
+    if entry["phase"] == "press_button":
+        return (
+            f"{name} is waiting for approval: press its Bluetooth (IoT) button once now. "
+            "This is only needed the first time."
+        )
+    if entry["phase"] == "waiting_to_retry":
+        return (
+            f"{name} has not been approved yet. It will be asked again in "
+            f"{entry['retry_in']} s; pressing its button also starts a new attempt."
+        )
+    return f"{name} was found and is connecting."
+
+
+def print_devices(
+    devices: list[dict[str, Any]], pending: list[dict[str, Any]] | None = None
+) -> None:
+    for entry in pending or []:
+        print(pending_message(entry))
     if not devices:
-        print("No devices yet. A power station must be awake and in range to be found.")
+        if not pending:
+            print("No devices yet. A power station must be awake and in range to be found.")
         return
     print(f"{'ID':<14} {'MODEL':<10} {'STATE':<11} {'BATTERY':>7} {'IN':>6} {'OUT':>6}  NAME")
     for device in devices:

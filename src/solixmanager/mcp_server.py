@@ -44,8 +44,16 @@ def build_server(service: Service, allow_control: bool = False) -> MCPServer:
 
     @server.tool()
     async def list_devices() -> dict[str, Any]:
-        """List every known power station with its connection state and latest readings."""
-        return {"devices": await _relay(service.devices())}
+        """List every known power station with its connection state and latest readings.
+
+        "pending" lists power stations that were found but are not connected yet. One
+        whose phase is "press_button" needs a person to press its Bluetooth (IoT)
+        button once to approve this computer; tell the user that.
+        """
+        return {
+            "devices": await _relay(service.devices()),
+            "pending": await _relay(service.pending()),
+        }
 
     @server.tool()
     async def get_status(device: Device) -> dict[str, Any]:

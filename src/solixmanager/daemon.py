@@ -49,7 +49,12 @@ class Daemon:
             # Imported here so simulated runs and tests need no Bluetooth stack.
             from .devices.ble import BleSupervisor
 
-            self._supervisor = BleSupervisor(self.manager, ignore=self.config.devices.ignore)
+            self._supervisor = BleSupervisor(
+                self.manager,
+                ignore=self.config.devices.ignore,
+                confirm_attempts=self.config.devices.confirm_attempts,
+                legacy_fallback=self.config.devices.legacy_fallback,
+            )
             try:
                 await self._supervisor.start()
             except Exception:
@@ -78,6 +83,14 @@ class Daemon:
 
     def now(self) -> float:
         return self._clock()
+
+    def pending(self) -> list[dict[str, Any]]:
+        """Power stations found but not connected yet, such as ones awaiting approval."""
+        return self._supervisor.pending() if self._supervisor is not None else []
+
+    def retry_pending(self) -> None:
+        if self._supervisor is not None:
+            self._supervisor.retry_now()
 
     def status(self) -> dict[str, Any]:
         return {

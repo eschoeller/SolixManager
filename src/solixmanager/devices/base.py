@@ -12,6 +12,8 @@ from ..models import ControlSpec, Value, descriptor_for
 class DeviceState(StrEnum):
     OFFLINE = "offline"
     CONNECTING = "connecting"
+    #: The power station wants its button pressed to approve this computer.
+    AWAITING_CONFIRMATION = "awaiting_confirmation"
     CONNECTED = "connected"
 
 
@@ -38,6 +40,8 @@ class ManagedDevice(ABC):
         self.state = DeviceState.OFFLINE
         self.telemetry: dict[str, Value] = {}
         self.last_update: float | None = None
+        #: Seconds the power station allows for a button press, when it asks for one.
+        self.confirmation_window: int | None = None
         self._listener: Listener | None = None
 
     def set_listener(self, listener: Listener | None) -> None:

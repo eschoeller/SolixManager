@@ -29,6 +29,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - SolixBar, an optional macOS menu bar app that follows the daemon's live
   stream (`apps/macos/SolixBar`).
 
+### Changed
+
+- A power station that asks for its button to be pressed before trusting this
+  computer is now reported as "waiting for approval" in the dashboard, the
+  command line, the menu bar app, the API (`/api/v1/pending`) and to AI
+  agents, with instructions. It is asked again promptly while the user is
+  likely to be there, then less often. The older handshake that needs no
+  approval is only used when `devices.legacy_fallback` is set.
+
 ### Fixed
 
 - Runtime estimates use the model's nominal capacity (192 Wh for the C200 DC)

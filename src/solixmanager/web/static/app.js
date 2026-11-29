@@ -10,6 +10,7 @@ const state = {
   tab: "overview",
   range: "6h",
   charts: [],
+  pending: [],
 };
 
 const PALETTE = ["#0b6bcb", "#d9822b", "#1a8a4a", "#a550c8", "#c0352b", "#12a3a3", "#8a7a1a", "#647084"];
@@ -417,6 +418,53 @@ async function renderSystem() {
   );
 }
 
+// -- power stations waiting for approval --------------------------------------
+
+function pendingText(entry) {
+  if (entry.phase === "press_button") {
+    return [
+      `${entry.name} is waiting for approval`,
+      "Press the Bluetooth (IoT) button on the power station once now. This is only needed the first time this computer connects.",
+    ];
+  }
+  if (entry.phase === "waiting_to_retry") {
+    return [
+      `${entry.name} has not been approved yet`,
+      `SolixManager will ask again in ${entry.retry_in} s. Pressing the button on the power station also starts a new attempt.`,
+    ];
+  }
+  return [`${entry.name} found`, "Connecting…"];
+}
+
+async function loadPending() {
+  let pending;
+  try {
+    pending = await api("/api/v1/pending");
+  } catch (error) {
+    return;
+  }
+  state.pending = pending;
+  const box = $("#attention");
+  box.hidden = pending.length === 0;
+  box.replaceChildren(
+    ...pending.map((entry) => {
+      const [title, detail] = pendingText(entry);
+      const row = el("div", { class: `attention${entry.phase === "press_button" ? " press" : ""}`, role: "status" },
+        el("div", { class: "text" }, el("strong", {}, title), detail));
+      if (entry.phase === "waiting_to_retry") {
+        row.append(el("button", {
+          onclick: async () => {
+            await api("/api/v1/pending/retry", { method: "POST" }).catch(() => {});
+            loadPending();
+          },
+        }, "Try again now"));
+      }
+      return row;
+    }),
+  );
+  if (pending.length > 0 && state.devices.length === 0) $("#empty").hidden = true;
+}
+
 // -- tabs and refresh -------------------------------------------------------
 
 function renderTab() {
@@ -446,6 +494,7 @@ async function refresh() {
       renderTab();
     }
     notice("");
+    await loadPending();
   } catch (error) {
     notice(`Cannot reach SolixManager: ${error.message}`);
   }
@@ -472,6 +521,7 @@ function connectStream() {
     }
   });
   stream.addEventListener("state", () => refresh());
+  stream.addEventListener("pending", () => loadPending());
   // Whatever happened while the stream was down was missed, so start from
   // the daemon's current state every time it (re)opens.
   stream.addEventListener("open", () => refresh());
@@ -503,6 +553,9 @@ window.addEventListener("resize", () => {
   for (const chart of state.charts) chart.setSize({ width: Math.max(300, chart.root.parentElement.clientWidth), height: 220 });
 });
 setInterval(renderHeader, 1000);
+setInterval(() => {
+  if (state.pending.length > 0) loadPending();
+}, 3000);
 setInterval(() => {
   if (state.tab === "history" && ["1h", "6h"].includes(state.range)) renderHistory();
 }, 60000);

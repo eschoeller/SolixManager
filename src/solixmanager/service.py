@@ -72,6 +72,8 @@ class Service(Protocol):
         self, device: str | None = None, limit: int = 100, before: int | None = None
     ) -> list[dict[str, Any]]: ...
     async def control(self, device: str, name: str, value: str) -> dict[str, Any]: ...
+    async def pending(self) -> list[dict[str, Any]]: ...
+    async def retry_pending(self) -> dict[str, Any]: ...
 
 
 class LocalService:
@@ -181,6 +183,13 @@ class LocalService:
             raise ServiceError(409 if "not connected" in message else 400, message) from error
         return {"device": device, "control": name, "value": value}
 
+    async def pending(self) -> list[dict[str, Any]]:
+        return self._daemon.pending()
+
+    async def retry_pending(self) -> dict[str, Any]:
+        self._daemon.retry_pending()
+        return {"retrying": True}
+
 
 class RemoteService:
     """The same operations, carried out by a running daemon over HTTP."""
@@ -259,4 +268,12 @@ class RemoteService:
         result: dict[str, Any] = await self._call(
             "POST", f"/api/v1/devices/{quote(device)}/controls/{quote(name)}", {"value": value}
         )
+        return result
+
+    async def pending(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = await self._call("GET", "/api/v1/pending")
+        return result
+
+    async def retry_pending(self) -> dict[str, Any]:
+        result: dict[str, Any] = await self._call("POST", "/api/v1/pending/retry", {})
         return result

@@ -12,6 +12,8 @@ documentation generated from the code is served at `/docs`.
 | GET | `/api/v1/devices/{id}/summary` | Energy in and out and value ranges over a period |
 | GET | `/api/v1/devices/{id}/estimate` | Time until empty or full; with `load_watts` and `hours`, whether a planned load can be carried |
 | POST | `/api/v1/devices/{id}/controls/{name}` | Change a setting; body `{"value": "..."}` |
+| GET | `/api/v1/pending` | Power stations found but not connected yet, such as ones waiting for their button to be pressed |
+| POST | `/api/v1/pending/retry` | Ask a waiting power station again now |
 | GET | `/api/v1/events` | Log of connection changes, state changes and commands |
 | GET | `/api/v1/stream` | Live updates as Server-Sent Events |
 | GET | `/metrics` | Prometheus exposition of current telemetry |

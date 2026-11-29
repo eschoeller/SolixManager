@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 final class Model: ObservableObject {
     @Published var devices: [Device] = []
+    @Published var pending: [PendingDevice] = []
     @Published var reachable = false
     @Published var selectedID: String? = UserDefaults.standard.string(forKey: "selectedDevice") {
         didSet { UserDefaults.standard.set(selectedID, forKey: "selectedDevice") }
@@ -43,8 +44,14 @@ final class Model: ObservableObject {
                 guard mine == generation else { return }
                 devices = listed
                 reachable = true
+                pending = (try? await client.pending()) ?? []
                 for try await event in client.events() {
                     guard mine == generation else { return }
+                    if event.type == "pending" || event.type == "state" {
+                        let waiting = (try? await client.pending()) ?? []
+                        guard mine == generation else { return }
+                        pending = waiting
+                    }
                     if !apply(event, to: &devices) {
                         let refreshed = try await client.devices()
                         guard mine == generation else { return }
@@ -88,7 +95,9 @@ struct MenuBarLabel: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            if model.reachable, let device = model.selected {
+            if model.reachable, model.pending.contains(where: { $0.phase == "press_button" }) {
+                Image(systemName: "hand.tap")
+            } else if model.reachable, let device = model.selected {
                 Image(systemName: device.symbolName)
                 Text(device.menuBarTitle)
             } else {
@@ -103,12 +112,18 @@ struct MenuContent: View {
     @ObservedObject var model: Model
 
     var body: some View {
+        if model.reachable {
+            ForEach(model.pending) { waiting in
+                Text(waiting.message)
+            }
+            if !model.pending.isEmpty { Divider() }
+        }
         if !model.reachable {
             Text("SolixManager is not running")
             Text("Start it with: solixmanager service install")
         } else if let device = model.selected {
             DeviceSection(device: device)
-        } else {
+        } else if model.pending.isEmpty {
             Text("No power stations found yet")
             Text("Wake the power station and keep it in range")
         }

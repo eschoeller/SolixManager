@@ -138,6 +138,7 @@ class DeviceManager:
 
     def _on_state(self, device: ManagedDevice) -> None:
         _LOGGER.info("%s is %s", device.slug or device.name, device.state.value)
+        self.bus.publish({"type": "pending"})
         if device.slug is None:
             return
         self.store.add_event(self._records[device.slug].id, "connection", new=device.state.value)

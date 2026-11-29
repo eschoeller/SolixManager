@@ -39,6 +39,11 @@ class DevicesConfig:
     mock_backfill_hours: float = 0
     bluetooth: bool = True
     ignore: list[str] = field(default_factory=list)
+    #: Back-to-back attempts made while a power station waits for its button.
+    confirm_attempts: int = 6
+    #: Connect through the older handshake, which needs no button press, if
+    #: nobody presses the button during those attempts.
+    legacy_fallback: bool = False
 
 
 @dataclass
