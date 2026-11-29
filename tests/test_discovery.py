@@ -74,7 +74,7 @@ def fake_zeroconf(monkeypatch: pytest.MonkeyPatch) -> type[FakeZeroconf]:
     module.AsyncZeroconf = FakeZeroconf  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "zeroconf.asyncio", module)
     monkeypatch.setattr(discovery, "primary_address", lambda: "192.168.1.20")
-    monkeypatch.setattr(discovery.socket, "gethostname", lambda: "thisbox")
+    monkeypatch.setattr(socket, "gethostname", lambda: "thisbox")
     return FakeZeroconf
 
 
