@@ -24,6 +24,7 @@ def connected(device: MockDevice) -> MockDevice:
 async def add(manager: DeviceManager, clock: FakeClock, index: int = 1) -> MockDevice:
     device = MockDevice(index, interval=3600, clock=clock)
     await manager.add(device)
+    await device.stop()  # drive the simulation by hand instead of on a timer
     return connected(device)
 
 

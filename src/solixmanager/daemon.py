@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import signal
 import time
 from collections.abc import Callable
 from typing import Any
@@ -72,6 +71,9 @@ class Daemon:
             except Exception:
                 _LOGGER.exception("Storage maintenance failed")
 
+    def now(self) -> float:
+        return self._clock()
+
     def status(self) -> dict[str, Any]:
         return {
             "uptime": self._clock() - self.started_at,
@@ -84,14 +86,22 @@ class Daemon:
 
 
 async def run(config: Config) -> None:
-    """Run the daemon until interrupted."""
+    """Run the daemon and its HTTP interface until interrupted."""
+    import uvicorn
+
+    from .api import create_app
+
     daemon = Daemon(config)
-    stop = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for signum in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(signum, stop.set)
-    await daemon.start()
-    try:
-        await stop.wait()
-    finally:
-        await daemon.stop()
+    server = uvicorn.Server(
+        uvicorn.Config(
+            create_app(daemon),
+            host=config.server.host,
+            port=config.server.port,
+            log_config=None,
+            access_log=False,
+            # Live event streams never finish on their own.
+            timeout_graceful_shutdown=3,
+        )
+    )
+    _LOGGER.info("Listening on http://%s:%s", config.server.host, config.server.port)
+    await server.serve()

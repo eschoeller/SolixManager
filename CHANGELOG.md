@@ -12,3 +12,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   simulated devices (`--mock N`), SQLite store with one-minute and one-hour
   rollups and retention, TOML configuration and logging.
 - Model descriptor for the C200 DC (units, labels, display settings).
+- Local HTTP interface: REST API under `/api/v1`, live updates as Server-Sent
+  Events at `/api/v1/stream`, and Prometheus metrics at `/metrics`.
+- `solixmanager status`, `devices` and `set` commands, which talk to the
+  running daemon.
