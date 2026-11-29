@@ -38,6 +38,9 @@ _BASE_PROPERTIES = {
 #: Longest a first connection, including key negotiation, may take.
 CONNECT_TIMEOUT = 150
 
+#: Longest wait between attempts on a device that keeps refusing.
+MAX_RETRY_SECONDS = 900
+
 #: How often to look for telemetry packets that changed nothing.
 POLL_SECONDS = 5
 
@@ -80,11 +83,16 @@ class BleDevice(ManagedDevice):
         ble_device: BLEDevice,
         advertisement: AdvertisementData,
         device_class: type[Any],
+        use_hint: bool = True,
     ) -> None:
         name = advertisement.local_name or ble_device.name or "Unknown"
         super().__init__(model=device_class.__name__, name=name)
         self.address = ble_device.address
-        self._device = device_class(ble_device, advertisement)
+        # SolixBLE reads a capability byte from the advertisement to choose how
+        # to open the handshake. Some devices advertise a capability they do
+        # not honour, so the caller can withhold the hint.
+        self.used_hint = use_hint
+        self._device = device_class(ble_device, advertisement if use_hint else None)
         self._device.add_callback(self._changed)
         self._connecting = True
         self._published: datetime | None = None
@@ -167,6 +175,11 @@ class BleSupervisor:
     offline is picked up again when its advertisements return. Each attempt
     uses a fresh device object, because the one SolixBLE keeps retrying with
     can be stale after a long absence.
+
+    An attempt that fails holds the power station's only connection while
+    it lasts, which locks out the phone app and other computers. Failed
+    attempts therefore back off, and alternate between using and
+    withholding the advertised protocol hint.
     """
 
     def __init__(
@@ -184,6 +197,16 @@ class BleSupervisor:
         self._tasks: set[asyncio.Task[None]] = set()
         self._unsupported: set[str] = set()
         self._busy: set[str] = set()
+        self._failures: dict[str, int] = {}
+        self._good_hint: dict[str, bool] = {}
+
+    def retry_delay(self, address: str) -> float:
+        failures = self._failures.get(address, 0)
+        return float(min(self._retry_after * 2 ** min(failures, 10), MAX_RETRY_SECONDS))
+
+    def _use_hint(self, address: str) -> bool:
+        preferred = self._good_hint.get(address, True)
+        return preferred if self._failures.get(address, 0) % 2 == 0 else not preferred
 
     async def start(self) -> None:
         self._scanner = BleakScanner(detection_callback=self._detected)
@@ -209,7 +232,9 @@ class BleSupervisor:
             return
         if current is not None and current.state is not DeviceState.OFFLINE:
             return
-        if now - self._attempted.get(address, -self._retry_after) < self._retry_after:
+        if address in self._attempted and now - self._attempted[address] < self.retry_delay(
+            address
+        ):
             return
         device_class = device_class_from_advertisement(advertisement, name) or None
         if device_class is None:
@@ -234,12 +259,28 @@ class BleSupervisor:
     ) -> None:
         # The address stays reserved until this attempt has finished either
         # way, so a slow teardown cannot overlap with another attempt.
+        address = ble_device.address
         try:
             if previous is not None:
                 await self._manager.remove(previous)
-            device = BleDevice(ble_device, advertisement, device_class)
-            self._devices[ble_device.address] = device
+            device = BleDevice(ble_device, advertisement, device_class, self._use_hint(address))
+            self._devices[address] = device
             _LOGGER.info("Found %s (%s), connecting", device.name, device.model)
             await self._manager.add(device)
+            if device.state is DeviceState.OFFLINE:
+                self._failures[address] = self._failures.get(address, 0) + 1
+                _LOGGER.warning(
+                    "Could not connect to %s (%d failed in a row); next attempt in %d s %s",
+                    device.name,
+                    self._failures[address],
+                    self.retry_delay(address),
+                    "with the advertised protocol hint"
+                    if self._use_hint(address)
+                    else "without the advertised protocol hint",
+                )
+            else:
+                self._failures[address] = 0
+                self._good_hint[address] = device.used_hint
         finally:
-            self._busy.discard(ble_device.address)
+            self._attempted[address] = time.monotonic()
+            self._busy.discard(address)
