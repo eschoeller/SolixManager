@@ -43,6 +43,23 @@ request which of these applies:
 - **Not tested on hardware:** say so. That is acceptable, but reviewers need
   to know.
 
+## Adding settings and units for a model
+
+SolixBLE exposes a model's telemetry as properties and its settings as
+methods, with no information about units or allowed values. SolixManager
+adds that in a descriptor: see `src/solixmanager/models/c200dc.py`.
+
+1. Create `src/solixmanager/models/<model>.py` with a `ModelDescriptor` whose
+   `model` is the SolixBLE class name.
+2. List each telemetry property as a `MetricSpec` with its label, unit and
+   kind (`gauge` for numbers worth graphing, `state` for values whose changes
+   are worth logging, `info` for the rest).
+3. List each setting as a `ControlSpec`, naming the SolixBLE method that
+   applies it and the telemetry property that reflects it.
+4. Register the descriptor in `src/solixmanager/models/__init__.py`.
+
+Only describe settings you have seen work on the real device.
+
 ## Privacy
 
 Never commit a device serial number, Bluetooth address or CoreBluetooth UUID,
