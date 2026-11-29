@@ -363,7 +363,10 @@ function renderSettings() {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ value: option }),
               });
-              await refresh();
+              // The device accepted it. Show that now; its next reading
+              // confirms it, or puts the old choice back if it did not take.
+              control.value = option;
+              renderSettings();
             } catch (failure) {
               error.textContent = failure.message;
               event.target.disabled = false;
@@ -549,6 +552,17 @@ function connectStream() {
     if (state.detail && state.detail.id === event.device) {
       state.detail.telemetry = event.telemetry;
       for (const metric of state.detail.metrics) metric.value = event.telemetry[metric.key];
+      // A device can take a few seconds to report a setting it has just been
+      // given, so the settings page follows the readings as they arrive.
+      let changed = false;
+      for (const control of state.detail.controls) {
+        const value = (event.controls || {})[control.name];
+        if (value !== undefined && value !== control.value) {
+          control.value = value;
+          changed = true;
+        }
+      }
+      if (changed && state.tab === "settings") renderSettings();
     }
     if (event.device === state.selected) {
       renderHeader();
