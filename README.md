@@ -26,7 +26,7 @@ No cloud account and no internet connection are involved.
   metrics at `/metrics`.
 - Runs an [MCP server](docs/mcp.md) so AI agents can read the battery, look
   at history, and judge whether a planned job can run on battery power.
-- Includes an optional [macOS menu bar app](apps/macos/SolixBar).
+- Includes SolixManager Tray, an optional [menu bar app for macOS](apps/macos/SolixManagerTray).
 
 ## Try it without hardware
 

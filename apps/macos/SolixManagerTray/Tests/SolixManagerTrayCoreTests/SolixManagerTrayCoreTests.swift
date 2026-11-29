@@ -1,8 +1,8 @@
 import XCTest
 
-@testable import SolixBarCore
+@testable import SolixManagerTrayCore
 
-final class SolixBarCoreTests: XCTestCase {
+final class SolixManagerTrayCoreTests: XCTestCase {
     private let listing = """
         [{"id": "c200dc", "model": "C200DC", "name": "Anker SOLIX C200 DC",
           "state": "connected", "last_update": 1800000000.5,
