@@ -113,3 +113,30 @@ public func humanise(_ text: String) -> String {
     let lower = text.replacingOccurrences(of: "_", with: " ").lowercased()
     return lower.prefix(1).uppercased() + lower.dropFirst()
 }
+
+/// A power station the daemon has found but not connected to yet.
+public struct PendingDevice: Codable, Equatable, Identifiable, Sendable {
+    public var name: String
+    public var model: String
+    public var phase: String
+    public var retryIn: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case name, model, phase
+        case retryIn = "retry_in"
+    }
+
+    public var id: String { name + model }
+
+    /// What to tell the person at the menu bar.
+    public var message: String {
+        switch phase {
+        case "press_button":
+            return "\(name): press its Bluetooth button once to approve this Mac"
+        case "waiting_to_retry":
+            return "\(name): not approved yet, asking again shortly"
+        default:
+            return "\(name): connecting…"
+        }
+    }
+}

@@ -106,6 +106,15 @@ final class SolixBarCoreTests: XCTestCase {
         XCTAssertNil(standard.token)
     }
 
+    func testPendingDeviceDecodesAndExplainsItself() throws {
+        let json = #"[{"name": "Anker SOLIX C200 DC", "model": "C200DC", "device": null, "phase": "press_button", "retry_in": null, "confirmation_window": 180, "attempts": 0}, {"name": "Two", "model": "C200DC", "device": "c200dc", "phase": "waiting_to_retry", "retry_in": 42, "confirmation_window": 180, "attempts": 3}]"#
+        let pending = try JSONDecoder().decode([PendingDevice].self, from: Data(json.utf8))
+        XCTAssertEqual(pending.count, 2)
+        XCTAssertTrue(pending[0].message.contains("press its Bluetooth button"))
+        XCTAssertEqual(pending[1].retryIn, 42)
+        XCTAssertTrue(pending[1].message.contains("not approved yet"))
+    }
+
     func testFormatting() {
         XCTAssertEqual(formatWatts(12.4), "12 W")
         XCTAssertEqual(formatWatts(nil), "–")

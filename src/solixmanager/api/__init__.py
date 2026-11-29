@@ -121,6 +121,15 @@ def create_app(daemon: Daemon, manage_daemon: bool = True) -> FastAPI:
     async def control(device: str, name: str, request: ControlRequest) -> dict[str, Any]:
         return await service.control(device, name, request.value)
 
+    @app.get("/api/v1/pending")
+    async def pending() -> list[dict[str, Any]]:
+        """Power stations found but not connected yet, such as ones awaiting approval."""
+        return await service.pending()
+
+    @app.post("/api/v1/pending/retry")
+    async def retry_pending() -> dict[str, Any]:
+        return await service.retry_pending()
+
     @app.get("/api/v1/events")
     async def events(
         device: str | None = None,

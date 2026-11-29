@@ -43,6 +43,14 @@ public struct DaemonClient: Sendable {
         return try JSONDecoder().decode([Device].self, from: data)
     }
 
+    /// Power stations found but not connected yet, such as ones awaiting approval.
+    public func pending() async throws -> [PendingDevice] {
+        let (data, response) = try await URLSession.shared.data(
+            for: request("api/v1/pending", timeout: 10))
+        try DaemonClient.check(response)
+        return try JSONDecoder().decode([PendingDevice].self, from: data)
+    }
+
     /// Live updates. The stream ends, or throws, when the daemon goes away.
     public func events() -> AsyncThrowingStream<ServerEvent, Error> {
         // The daemon sends a keep-alive every 15 seconds; silence for much

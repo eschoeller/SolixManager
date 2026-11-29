@@ -117,3 +117,13 @@ td.number { font-variant-numeric: tabular-nums; }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
 }
+
+.attention {
+  background: var(--surface); border: 1px solid var(--warn); border-left-width: 5px;
+  border-radius: 8px; padding: 0.7rem 0.9rem; margin-bottom: 0.8rem;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.8rem;
+}
+.attention.press { border-color: var(--accent); }
+.attention strong { display: block; }
+.attention .text { flex: 1 1 20rem; }
+.badge.awaiting_confirmation { color: var(--warn); border-color: var(--warn); }

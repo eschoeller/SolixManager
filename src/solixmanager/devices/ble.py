@@ -38,6 +38,19 @@ _BASE_PROPERTIES = {
 #: Longest a first connection, including key negotiation, may take.
 CONNECT_TIMEOUT = 150
 
+#: Registration status with which a power station asks for a button press.
+STATUS_CONFIRM = 0x09
+
+#: How often to check whether a power station is asking for its button.
+CONFIRM_POLL_SECONDS = 0.25
+
+#: Pause between attempts while the user is being asked to press the button.
+CONFIRM_RETRY_SECONDS = 10
+
+#: A power station silent for this long and then heard again was probably
+#: woken by its button.
+REAPPEARED_SECONDS = 30
+
 #: Longest wait between attempts on a device that keeps refusing.
 MAX_RETRY_SECONDS = 900
 
@@ -95,22 +108,47 @@ class BleDevice(ManagedDevice):
         self._device = device_class(ble_device, advertisement if use_hint else None)
         self._device.add_callback(self._changed)
         self._connecting = True
+        #: The power station asked for a button press during this attempt.
+        self.awaited_confirmation = False
         self._published: datetime | None = None
         self._poller: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
         self._set_state(DeviceState.CONNECTING)
+        watcher = asyncio.create_task(self._watch_confirmation())
         try:
             connected = await asyncio.wait_for(self._device.connect(), CONNECT_TIMEOUT)
         except Exception:
             _LOGGER.exception("Connecting to %s failed", self.name)
             connected = False
+        finally:
+            watcher.cancel()
         if not connected:
             await self.stop()
             return
         self._connecting = False
         self._changed()
         self._poller = asyncio.create_task(self._poll())
+
+    async def _watch_confirmation(self) -> None:
+        """Notice when the power station asks for its button to be pressed.
+
+        On the encrypted handshake a power station that does not know this
+        client answers with a confirmation request and waits for a press.
+        """
+        while True:
+            announcement = getattr(self._device, "announcement", None)
+            if getattr(announcement, "registration_status", None) == STATUS_CONFIRM:
+                self.confirmation_window = getattr(announcement, "confirmation_window", None)
+                if not self.awaited_confirmation:
+                    self.awaited_confirmation = True
+                    _LOGGER.warning(
+                        "%s is waiting for approval: press its Bluetooth (IoT) button once",
+                        self.name,
+                    )
+                if self.state is DeviceState.CONNECTING:
+                    self._set_state(DeviceState.AWAITING_CONFIRMATION)
+            await asyncio.sleep(CONFIRM_POLL_SECONDS)
 
     async def stop(self) -> None:
         self._connecting = False
@@ -187,10 +225,16 @@ class BleSupervisor:
         manager: DeviceManager,
         ignore: list[str] | None = None,
         retry_after: float = 30,
+        confirm_attempts: int = 6,
+        legacy_fallback: bool = False,
     ) -> None:
         self._manager = manager
         self._ignore = set(ignore or [])
         self._retry_after = retry_after
+        self._confirm_attempts = confirm_attempts
+        self._legacy_fallback = legacy_fallback
+        self._unconfirmed: dict[str, int] = {}
+        self._heard: dict[str, float] = {}
         self._scanner: BleakScanner | None = None
         self._devices: dict[str, BleDevice] = {}
         self._attempted: dict[str, float] = {}
@@ -201,12 +245,63 @@ class BleSupervisor:
         self._good_hint: dict[str, bool] = {}
 
     def retry_delay(self, address: str) -> float:
-        failures = self._failures.get(address, 0)
-        return float(min(self._retry_after * 2 ** min(failures, 10), MAX_RETRY_SECONDS))
+        unconfirmed = self._unconfirmed.get(address, 0)
+        if 0 < unconfirmed < self._confirm_attempts:
+            # The user is being asked to press the button: keep a window open.
+            return CONFIRM_RETRY_SECONDS
+        steps = max(
+            self._failures.get(address, 0),
+            unconfirmed - self._confirm_attempts + 1 if unconfirmed else 0,
+        )
+        return float(min(self._retry_after * 2 ** min(steps, 10), MAX_RETRY_SECONDS))
+
+    def pending(self) -> list[dict[str, Any]]:
+        """Power stations that are found but not connected yet, and why."""
+        now = time.monotonic()
+        result: list[dict[str, Any]] = []
+        for address, device in self._devices.items():
+            unconfirmed = self._unconfirmed.get(address, 0)
+            retry_in: int | None = None
+            if device.state is DeviceState.AWAITING_CONFIRMATION:
+                phase = "press_button"
+            elif device.state is DeviceState.CONNECTING and (unconfirmed or device.slug is None):
+                phase = "connecting"
+            elif device.state is DeviceState.OFFLINE and unconfirmed:
+                phase = "waiting_to_retry"
+                elapsed = now - self._attempted.get(address, now)
+                retry_in = max(0, round(self.retry_delay(address) - elapsed))
+            else:
+                continue
+            result.append(
+                {
+                    "name": device.name,
+                    "model": device.model,
+                    "device": device.slug,
+                    "phase": phase,
+                    "retry_in": retry_in,
+                    "confirmation_window": device.confirmation_window,
+                    "attempts": unconfirmed,
+                }
+            )
+        return result
+
+    def retry_now(self) -> None:
+        """Let the next advertisement start an attempt at once."""
+        for address in self._unconfirmed:
+            self._attempted.pop(address, None)
 
     def _use_hint(self, address: str) -> bool:
         preferred = self._good_hint.get(address, True)
         return preferred if self._failures.get(address, 0) % 2 == 0 else not preferred
+
+    def _woken_by_button(self, address: str, now: float) -> bool:
+        heard = self._heard.get(address)
+        self._heard[address] = now
+        return (
+            bool(self._unconfirmed.get(address))
+            and heard is not None
+            and now - heard > REAPPEARED_SECONDS
+        )
 
     async def start(self) -> None:
         self._scanner = BleakScanner(detection_callback=self._detected)
@@ -228,12 +323,15 @@ class BleSupervisor:
         address = ble_device.address
         current = self._devices.get(address)
         now = time.monotonic()
+        woken = self._woken_by_button(address, now)
         if address in self._busy:
             return
         if current is not None and current.state is not DeviceState.OFFLINE:
             return
-        if address in self._attempted and now - self._attempted[address] < self.retry_delay(
-            address
+        if (
+            not woken
+            and address in self._attempted
+            and now - self._attempted[address] < self.retry_delay(address)
         ):
             return
         device_class = device_class_from_advertisement(advertisement, name) or None
@@ -249,6 +347,24 @@ class BleSupervisor:
         task = asyncio.create_task(self._connect(ble_device, advertisement, device_class, current))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+
+    def _note_unconfirmed(self, address: str, device: BleDevice) -> None:
+        count = self._unconfirmed[address] = self._unconfirmed.get(address, 0) + 1
+        if count == self._confirm_attempts and self._legacy_fallback:
+            # Nobody pressed the button. The older handshake needs no approval.
+            self._failures[address] = self._failures.get(address, 0) + 1
+            _LOGGER.warning(
+                "%s was not approved after %d attempts; trying the older handshake",
+                device.name,
+                count,
+            )
+            return
+        _LOGGER.info(
+            "%s still needs its button pressed (attempt %d); trying again in %d s",
+            device.name,
+            count,
+            self.retry_delay(address),
+        )
 
     async def _connect(
         self,
@@ -267,7 +383,13 @@ class BleSupervisor:
             self._devices[address] = device
             _LOGGER.info("Found %s (%s), connecting", device.name, device.model)
             await self._manager.add(device)
-            if device.state is DeviceState.OFFLINE:
+            if device.state is not DeviceState.OFFLINE:
+                self._failures[address] = 0
+                self._unconfirmed.pop(address, None)
+                self._good_hint[address] = device.used_hint
+            elif device.awaited_confirmation:
+                self._note_unconfirmed(address, device)
+            else:
                 self._failures[address] = self._failures.get(address, 0) + 1
                 _LOGGER.warning(
                     "Could not connect to %s (%d failed in a row); next attempt in %d s %s",
@@ -278,9 +400,6 @@ class BleSupervisor:
                     if self._use_hint(address)
                     else "without the advertised protocol hint",
                 )
-            else:
-                self._failures[address] = 0
-                self._good_hint[address] = device.used_hint
         finally:
             self._attempted[address] = time.monotonic()
             self._busy.discard(address)
