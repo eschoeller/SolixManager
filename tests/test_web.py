@@ -33,7 +33,10 @@ async def test_interface_and_its_assets_are_served(tmp_path: Path, clock: FakeCl
         assets = re.findall(r'(?:src|href)="(/static/[^"]+)"', page.text)
         assert len(assets) == 5
         for asset in assets:
-            assert (await client.get(asset)).status_code == 200, asset
+            response = await client.get(asset)
+            assert response.status_code == 200, asset
+            # Or a browser keeps the old interface after an upgrade.
+            assert response.headers["cache-control"] == "no-cache", asset
     daemon.store.close()
 
 

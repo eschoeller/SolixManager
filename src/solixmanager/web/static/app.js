@@ -60,16 +60,29 @@ function formatValue(value, unit) {
   return /^[A-Z0-9_]+$/.test(value) ? words(value) : value;
 }
 
-function formatDuration(hours) {
-  if (!hours || hours <= 0) return "–";
+// A duration as [number, unit] pairs, two at most so its width stays steady.
+function durationParts(hours) {
+  if (!hours || hours <= 0) return [];
   const minutes = Math.round(hours * 60);
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return [[minutes, "min"]];
   const days = Math.floor(minutes / 1440);
   const rest = minutes - days * 1440;
   const hoursLeft = Math.floor(rest / 60);
   // Past a day, minutes are noise.
-  if (days) return `${days} ${days === 1 ? "day" : "days"} ${hoursLeft} h`;
-  return `${hoursLeft} h ${rest % 60} min`;
+  if (days) return [[days, days === 1 ? "day" : "days"], [hoursLeft, "h"]];
+  return [[hoursLeft, "h"], [rest % 60, "min"]];
+}
+
+// Shown with the units set small, like the other tiles' units.
+function durationNode(hours) {
+  const parts = durationParts(hours);
+  if (parts.length === 0) return document.createTextNode("–");
+  const node = el("span", {});
+  parts.forEach(([number, unit], index) => {
+    if (index) node.append(" ");
+    node.append(String(number), " ", el("small", {}, unit));
+  });
+  return node;
 }
 
 function formatAgo(timestamp) {
@@ -195,13 +208,12 @@ function renderOverview() {
   if (has("time_remaining")) {
     const charging = t.charging_status === "CHARGING";
     const label = charging ? "Time until full" : "Time remaining";
-    tiles.push(tile(label, formatDuration(t.time_remaining), "", ""));
+    tiles.push(tile(label, durationNode(t.time_remaining), "", ""));
   }
   if (has("temperature")) {
     const unit = (metrics.get("temperature") || {}).unit || "";
     tiles.push(tile("Temperature", t.temperature, unit));
   }
-  if (has("battery_health")) tiles.push(tile("Battery health", t.battery_health, "%"));
   $("#tiles").replaceChildren(...tiles);
   renderPorts(device.ports || []);
 

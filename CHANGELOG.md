@@ -31,6 +31,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Battery health is no longer a tile on the overview; it stays in the list of
+  all readings and has its own history graph.
 - The overview shows a grid of the device's ports, each with an icon, its
   wattage and whether it is an input (green) or output (blue). The ports are
   worked out from the names of the device's readings, so every model the
@@ -47,6 +49,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The time-remaining tile no longer flips between one line and two as the
+  minutes change; values never wrap, and units are set small.
+- The dashboard's script and styles are checked for changes on each load, so
+  a browser no longer keeps showing the old interface after an upgrade.
 - The settings page shows a change as soon as the device accepts it and then
   follows the device's readings. Before, it could keep showing the old choice
   until something else was clicked, because the device reports a new setting
