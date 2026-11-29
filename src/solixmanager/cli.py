@@ -25,6 +25,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     run = commands.add_parser("run", help="run the daemon in the foreground")
     run.add_argument("--mock", type=int, metavar="N", help="simulate N devices; no Bluetooth")
+    run.add_argument(
+        "--backfill",
+        type=float,
+        metavar="HOURS",
+        help="give new simulated devices this much history",
+    )
     run.add_argument("--no-bluetooth", action="store_true", help="do not use Bluetooth")
     run.add_argument("--database", type=Path, help="database file to use")
     run.add_argument("--log-level", help="DEBUG, INFO, WARNING or ERROR")
@@ -43,6 +49,8 @@ def apply_run_arguments(config: Config, args: argparse.Namespace) -> Config:
     if args.mock is not None:
         config.devices.mock = args.mock
         config.devices.bluetooth = False
+    if args.backfill is not None:
+        config.devices.mock_backfill_hours = args.backfill
     if args.no_bluetooth:
         config.devices.bluetooth = False
     if args.database is not None:

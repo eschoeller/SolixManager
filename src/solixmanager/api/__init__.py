@@ -184,4 +184,7 @@ def create_app(daemon: Daemon, manage_daemon: bool = True) -> FastAPI:
     def metrics() -> Response:
         return Response(render(registry), media_type="text/plain; version=0.0.4; charset=utf-8")
 
+    from ..web import mount_web
+
+    mount_web(app)
     return app

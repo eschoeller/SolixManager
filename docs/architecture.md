@@ -62,7 +62,9 @@ integrated from power. Users who already run a time-series system can scrape
 - **Prometheus** at `/metrics`.
 - **MCP** at `/mcp`, with a stdio bridge command. Tools that change device
   settings are disabled unless enabled in the configuration.
-- **Web UI**: server-rendered pages, no JavaScript build step.
+- **Web UI** at `/`: static HTML, CSS and plain JavaScript using the REST API
+  and the live stream. No build step; the one third-party library (uPlot,
+  for charts) is vendored.
 
 ## Security
 

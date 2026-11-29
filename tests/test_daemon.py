@@ -54,3 +54,25 @@ def test_slow_subscriber_drops_oldest_event() -> None:
             bus.publish({"n": number})
         assert [queue.get_nowait()["n"], queue.get_nowait()["n"]] == [1, 2]
     bus.publish({"n": 99})  # no subscribers: nothing happens
+
+
+async def test_backfill_gives_new_simulated_devices_history(tmp_path: Path) -> None:
+    config = mock_config(tmp_path, devices=1)
+    config.devices.mock_interval = 10
+    config.devices.mock_backfill_hours = 2
+    daemon = Daemon(config)
+    await daemon.start()
+    record = daemon.manager.record("c200dc")
+    assert record is not None
+    points = daemon.store.history(
+        record.id, ["battery_percentage"], daemon.now() - 7200, daemon.now()
+    )
+    rows = daemon.status()["rows"]
+    await daemon.stop()
+    assert len(points["battery_percentage"]) > 100
+    assert rows["rollup_1m"] > 100, "backfilled history is rolled up straight away"
+
+    again = Daemon(config)
+    await again.start()
+    assert again.status()["rows"]["samples_raw"] <= rows["samples_raw"] + 5, "no second backfill"
+    await again.stop()

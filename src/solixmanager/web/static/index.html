@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SolixManager</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/uPlot.min.css">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header>
+    <h1>SolixManager</h1>
+    <label class="picker">
+      <span class="visually-hidden">Device</span>
+      <select id="device-picker" aria-label="Device"></select>
+    </label>
+    <span id="device-state" class="badge">…</span>
+    <span id="updated" class="muted"></span>
+    <nav id="tabs" role="tablist">
+      <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+      <button role="tab" data-tab="history">History</button>
+      <button role="tab" data-tab="settings">Settings</button>
+      <button role="tab" data-tab="events">Events</button>
+      <button role="tab" data-tab="system">System</button>
+    </nav>
+  </header>
+
+  <main>
+    <p id="notice" class="notice" hidden></p>
+
+    <section id="empty" hidden>
+      <h2>No devices yet</h2>
+      <p>SolixManager connects to a power station as soon as it sees one. Make sure the
+        power station is awake (press its button) and within Bluetooth range, and that the
+        Anker phone app is closed: a power station accepts only one connection at a time.</p>
+    </section>
+
+    <section id="overview" data-panel>
+      <div id="tiles" class="tiles"></div>
+      <h2>All readings</h2>
+      <table id="readings"><tbody></tbody></table>
+    </section>
+
+    <section id="history" data-panel hidden>
+      <div class="toolbar">
+        <div id="ranges" class="segmented" role="group" aria-label="Period">
+          <button data-range="1h">1 hour</button>
+          <button data-range="6h" aria-pressed="true">6 hours</button>
+          <button data-range="24h">24 hours</button>
+          <button data-range="7d">7 days</button>
+          <button data-range="30d">30 days</button>
+        </div>
+        <span id="summary" class="muted"></span>
+      </div>
+      <div id="charts"></div>
+    </section>
+
+    <section id="settings" data-panel hidden>
+      <div id="controls"></div>
+      <h2>Device</h2>
+      <table id="device-info"><tbody></tbody></table>
+    </section>
+
+    <section id="events" data-panel hidden>
+      <table id="event-log">
+        <thead><tr><th>Time</th><th>Device</th><th>Event</th><th>Detail</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section id="system" data-panel hidden>
+      <table id="system-info"><tbody></tbody></table>
+      <p class="muted">
+        <a href="/docs">API documentation</a> ·
+        <a href="/metrics">Prometheus metrics</a> ·
+        <a href="/api/v1/devices">Devices as JSON</a>
+      </p>
+    </section>
+  </main>
+
+  <script src="/static/uPlot.iife.min.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

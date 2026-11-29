@@ -36,6 +36,7 @@ class StorageConfig:
 class DevicesConfig:
     mock: int = 0
     mock_interval: float = 10
+    mock_backfill_hours: float = 0
     bluetooth: bool = True
     ignore: list[str] = field(default_factory=list)
 

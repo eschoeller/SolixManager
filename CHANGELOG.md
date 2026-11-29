@@ -16,3 +16,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Events at `/api/v1/stream`, and Prometheus metrics at `/metrics`.
 - `solixmanager status`, `devices` and `set` commands, which talk to the
   running daemon.
+- Web interface at `/`: live overview, history graphs with selectable period,
+  device settings, event log and system page, with a device picker.
+- `--backfill HOURS` gives new simulated devices history, for demos and
+  development.

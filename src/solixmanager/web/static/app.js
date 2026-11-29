@@ -1,0 +1,496 @@
+"use strict";
+
+// Everything shown comes from the daemon's API. Device-supplied text is only
+// ever placed with textContent, never as HTML.
+
+const state = {
+  devices: [],
+  selected: null,
+  detail: null,
+  tab: "overview",
+  range: "6h",
+  charts: [],
+};
+
+const PALETTE = ["#0b6bcb", "#d9822b", "#1a8a4a", "#a550c8", "#c0352b", "#12a3a3", "#8a7a1a", "#647084"];
+const TOTALS = new Set(["power_in", "power_out", "solar_power_in"]);
+const $ = (selector) => document.querySelector(selector);
+
+function el(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (name === "class") node.className = value;
+    else if (name.startsWith("on")) node.addEventListener(name.slice(2), value);
+    else if (value !== false && value !== null) node.setAttribute(name, value);
+  }
+  for (const child of children) {
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body.detail || response.statusText);
+  return body;
+}
+
+function notice(message) {
+  const box = $("#notice");
+  box.hidden = !message;
+  box.textContent = message || "";
+}
+
+// -- formatting -------------------------------------------------------------
+
+function words(text) {
+  const lower = String(text).replace(/_/g, " ").toLowerCase();
+  return lower.charAt(0).toUpperCase() + lower.slice(1);
+}
+
+function formatValue(value, unit) {
+  if (value === null || value === undefined) return "–";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "number") {
+    const text = Number.isInteger(value) ? String(value) : value.toFixed(1);
+    return unit ? `${text} ${unit}` : text;
+  }
+  return /^[A-Z0-9_]+$/.test(value) ? words(value) : value;
+}
+
+function formatDuration(hours) {
+  if (!hours || hours <= 0) return "–";
+  const minutes = Math.round(hours * 60);
+  if (minutes < 60) return `${minutes} min`;
+  const days = Math.floor(minutes / 1440);
+  const rest = minutes - days * 1440;
+  const text = `${Math.floor(rest / 60)} h ${rest % 60} min`;
+  return days ? `${days} d ${text}` : text;
+}
+
+function formatAgo(timestamp) {
+  if (!timestamp) return "";
+  const seconds = Math.max(0, Math.round(Date.now() / 1000 - timestamp));
+  if (seconds < 90) return `Updated ${seconds} s ago`;
+  if (seconds < 5400) return `Updated ${Math.round(seconds / 60)} min ago`;
+  return `Updated ${new Date(timestamp * 1000).toLocaleString()}`;
+}
+
+function cssVariable(name) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+// -- devices ----------------------------------------------------------------
+
+function currentDevice() {
+  return state.devices.find((device) => device.id === state.selected) || null;
+}
+
+async function loadDevices() {
+  state.devices = await api("/api/v1/devices");
+  const picker = $("#device-picker");
+  picker.replaceChildren(
+    ...state.devices.map((device) => el("option", { value: device.id }, `${device.name} (${device.id})`)),
+  );
+  const remembered = localStorage.getItem("solixmanager.device");
+  const known = state.devices.some((device) => device.id === state.selected);
+  if (!known) {
+    const fallback = state.devices.find((device) => device.id === remembered) || state.devices[0];
+    state.selected = fallback ? fallback.id : null;
+  }
+  if (state.selected) picker.value = state.selected;
+  picker.hidden = state.devices.length === 0;
+}
+
+async function selectDevice(id) {
+  state.selected = id;
+  localStorage.setItem("solixmanager.device", id);
+  state.detail = await api(`/api/v1/devices/${encodeURIComponent(id)}`);
+  renderHeader();
+  renderTab();
+}
+
+function renderHeader() {
+  const device = currentDevice();
+  const badge = $("#device-state");
+  if (!device) {
+    badge.hidden = true;
+    $("#updated").textContent = "";
+    return;
+  }
+  badge.hidden = false;
+  badge.className = `badge ${device.state}`;
+  badge.textContent = words(device.state);
+  $("#updated").textContent = formatAgo(device.last_update);
+  document.body.classList.toggle("stale", device.state !== "connected");
+}
+
+// -- overview ---------------------------------------------------------------
+
+function tile(label, value, unit, note, extra) {
+  const valueNode = el("div", { class: "value" }, value);
+  if (unit) valueNode.append(" ", el("small", {}, unit));
+  const node = el("div", { class: "tile" }, el("div", { class: "label" }, label), valueNode);
+  if (extra) node.append(extra);
+  node.append(el("div", { class: "note" }, note || ""));
+  return node;
+}
+
+function renderOverview() {
+  const device = currentDevice();
+  if (!device || !state.detail) return;
+  const t = device.telemetry;
+  const metrics = new Map(state.detail.metrics.map((metric) => [metric.key, metric]));
+  const tiles = [];
+  const has = (key) => t[key] !== undefined && t[key] !== null;
+
+  if (has("battery_percentage")) {
+    const bar = el("div", { class: `bar${t.battery_percentage < 20 ? " low" : ""}` }, el("div", {}));
+    bar.firstChild.style.width = `${Math.max(0, Math.min(100, t.battery_percentage))}%`;
+    const status = has("charging_status") ? words(t.charging_status) : "";
+    tiles.push(tile("Battery", t.battery_percentage, "%", status, bar));
+  }
+  if (has("power_in")) {
+    const solar = has("solar_power_in") && t.solar_power_in > 0 ? `${t.solar_power_in} W from solar` : "";
+    tiles.push(tile("Power in", t.power_in, "W", solar));
+  }
+  if (has("power_out")) tiles.push(tile("Power out", t.power_out, "W"));
+  if (has("time_remaining")) {
+    const charging = t.charging_status === "CHARGING";
+    const label = charging ? "Time until full" : "Time remaining";
+    tiles.push(tile(label, formatDuration(t.time_remaining), "", ""));
+  }
+  if (has("temperature")) {
+    const unit = (metrics.get("temperature") || {}).unit || "";
+    tiles.push(tile("Temperature", t.temperature, unit));
+  }
+  if (has("battery_health")) tiles.push(tile("Battery health", t.battery_health, "%"));
+  $("#tiles").replaceChildren(...tiles);
+
+  const rows = [];
+  for (const key of Object.keys(t)) {
+    const metric = metrics.get(key) || { label: words(key), unit: "", kind: "state" };
+    if (metric.kind === "info") continue;
+    rows.push(
+      el("tr", {},
+        el("th", { scope: "row" }, metric.label),
+        el("td", { class: typeof t[key] === "number" ? "number" : "" }, formatValue(t[key], metric.unit))),
+    );
+  }
+  $("#readings tbody").replaceChildren(...rows);
+}
+
+// -- history ----------------------------------------------------------------
+
+function destroyCharts() {
+  for (const chart of state.charts) chart.destroy();
+  state.charts = [];
+}
+
+function chartGroups() {
+  const titles = { W: "Power", "%": "Battery", "°C": "Temperature", h: "Time remaining", Wh: "Capacity" };
+  const groups = new Map();
+  for (const metric of state.detail ? state.detail.metrics : []) {
+    if (metric.kind !== "gauge") continue;
+    const unit = metric.unit || "";
+    // Per-port power would bury the totals if drawn on the same chart.
+    const perPort = unit === "W" && !TOTALS.has(metric.key);
+    const name = perPort ? "ports" : unit;
+    const title = perPort ? "Power by port" : titles[unit] || "Other readings";
+    if (!groups.has(name)) groups.set(name, { name, title, unit, metrics: [] });
+    groups.get(name).metrics.push(metric);
+  }
+  const order = ["%", "W", "ports", "°C", "h"];
+  const rank = (group) => (order.includes(group.name) ? order.indexOf(group.name) : order.length);
+  return [...groups.values()].filter((group) => group.unit !== "Wh").sort((a, b) => rank(a) - rank(b));
+}
+
+function align(seriesByKey, keys) {
+  const times = new Set();
+  for (const key of keys) for (const point of seriesByKey[key] || []) times.add(point[0]);
+  const xs = [...times].sort((a, b) => a - b);
+  const index = new Map(xs.map((time, position) => [time, position]));
+  const columns = keys.map((key) => {
+    const column = new Array(xs.length).fill(null);
+    for (const point of seriesByKey[key] || []) column[index.get(point[0])] = point[1];
+    return column;
+  });
+  return [xs, ...columns];
+}
+
+async function renderHistory() {
+  destroyCharts();
+  const container = $("#charts");
+  container.replaceChildren();
+  const id = state.selected;
+  if (!id || !state.detail) return;
+  const groups = chartGroups();
+  const keys = groups.flatMap((group) => group.metrics.map((metric) => metric.key));
+  if (keys.length === 0) {
+    container.append(el("p", { class: "muted" }, "This device reports no numeric readings."));
+    return;
+  }
+  const base = `/api/v1/devices/${encodeURIComponent(id)}`;
+  const query = `range=${state.range}`;
+  let history, summary;
+  try {
+    [history, summary] = await Promise.all([
+      api(`${base}/history?metrics=${encodeURIComponent(keys.join(","))}&${query}`),
+      api(`${base}/summary?${query}`),
+    ]);
+  } catch (error) {
+    notice(`Could not load history: ${error.message}`);
+    return;
+  }
+  if (id !== state.selected || state.tab !== "history") return;
+  notice("");
+  $("#summary").textContent =
+    `Energy in ${summary.energy_in_wh} Wh · out ${summary.energy_out_wh} Wh` +
+    (summary.solar_energy_wh ? ` · solar ${summary.solar_energy_wh} Wh` : "");
+
+  const axis = { stroke: cssVariable("--muted"), grid: { stroke: cssVariable("--grid") }, ticks: { stroke: cssVariable("--grid") } };
+  for (const group of groups) {
+    const groupKeys = group.metrics.map((metric) => metric.key);
+    const data = align(history.series, groupKeys);
+    const holder = el("div", {});
+    const box = el("div", { class: "chart" }, el("h3", {}, group.unit ? `${group.title} (${group.unit})` : group.title), holder);
+    container.append(box);
+    if (data[0].length === 0) {
+      holder.append(el("div", { class: "empty" }, "No data in this period."));
+      continue;
+    }
+    const options = {
+      width: Math.max(300, holder.clientWidth),
+      height: 220,
+      scales: { x: { time: true, range: [history.start, history.end] } },
+      axes: [axis, { ...axis, size: 50 }],
+      series: [
+        {},
+        ...group.metrics.map((metric, position) => ({
+          label: metric.label,
+          stroke: PALETTE[position % PALETTE.length],
+          width: 1.5,
+          spanGaps: false,
+          value: (self, value) => (value === null || value === undefined ? "–" : `${Math.round(value * 10) / 10} ${group.unit}`),
+        })),
+      ],
+    };
+    state.charts.push(new uPlot(options, data, holder));
+  }
+}
+
+// -- settings ---------------------------------------------------------------
+
+function renderSettings() {
+  const detail = state.detail;
+  if (!detail) return;
+  const device = currentDevice();
+  const connected = device && device.state === "connected";
+  const container = $("#controls");
+  container.replaceChildren();
+  if (detail.controls.length === 0) {
+    const reason = detail.described
+      ? "This model has no settings that can be changed here."
+      : `SolixManager does not have a settings description for the ${detail.model} yet, so it is read-only.`;
+    container.append(el("p", { class: "muted" }, reason));
+  }
+  if (detail.controls.length > 0 && !connected) {
+    container.append(el("p", { class: "muted" }, "Settings can be changed once the device is connected."));
+  }
+  for (const control of detail.controls) {
+    const error = el("div", { class: "error" });
+    const buttons = el("div", { class: "segmented", role: "group", "aria-label": control.label });
+    for (const option of control.options) {
+      buttons.append(
+        el("button", {
+          "aria-pressed": String(option === control.value),
+          disabled: connected ? false : "",
+          onclick: async (event) => {
+            error.textContent = "";
+            event.target.disabled = true;
+            try {
+              await api(`/api/v1/devices/${encodeURIComponent(detail.id)}/controls/${control.name}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ value: option }),
+              });
+              await refresh();
+            } catch (failure) {
+              error.textContent = failure.message;
+              event.target.disabled = false;
+            }
+          },
+        }, optionLabel(option)),
+      );
+    }
+    container.append(el("div", { class: "control" }, el("span", { class: "name" }, control.label), buttons, error));
+  }
+
+  const telemetry = detail.telemetry;
+  const info = [
+    ["Name", detail.name],
+    ["Model", detail.model],
+    ["Identifier", detail.id],
+    ["Serial number", detail.serial],
+    ["Firmware", telemetry.software_version],
+  ].filter(([, value]) => value !== undefined && value !== null);
+  $("#device-info tbody").replaceChildren(
+    ...info.map(([label, value]) => el("tr", {}, el("th", { scope: "row" }, label), el("td", {}, value))),
+  );
+}
+
+function optionLabel(option) {
+  const seconds = /^S(\d+)$/.exec(option);
+  if (seconds) {
+    const value = Number(seconds[1]);
+    return value < 60 ? `${value} s` : `${value / 60} min`;
+  }
+  return words(option);
+}
+
+// -- events and system ------------------------------------------------------
+
+async function renderEvents() {
+  let events;
+  try {
+    events = await api("/api/v1/events?limit=200");
+  } catch (error) {
+    notice(`Could not load events: ${error.message}`);
+    return;
+  }
+  const describe = (event) => {
+    if (event.kind === "connection") return ["Connection", words(event.new)];
+    if (event.kind === "command") return ["Setting changed here", `${words(event.key)} → ${optionLabel(event.new)}`];
+    if (event.kind === "state") return ["State change", `${words(event.key)}: ${formatValue(event.old)} → ${formatValue(event.new)}`];
+    return [words(event.kind), [event.key, event.new].filter(Boolean).join(" ")];
+  };
+  const rows = events.map((event) => {
+    const [kind, detail] = describe(event);
+    return el("tr", {},
+      el("td", { class: "number" }, new Date(event.ts * 1000).toLocaleString()),
+      el("td", {}, event.device || "–"),
+      el("td", {}, kind),
+      el("td", {}, detail));
+  });
+  if (rows.length === 0) rows.push(el("tr", {}, el("td", { colspan: "4", class: "muted" }, "Nothing has happened yet.")));
+  $("#event-log tbody").replaceChildren(...rows);
+}
+
+async function renderSystem() {
+  let status;
+  try {
+    status = await api("/api/v1/status");
+  } catch (error) {
+    notice(`Could not load status: ${error.message}`);
+    return;
+  }
+  const hours = Math.floor(status.uptime / 3600);
+  const minutes = Math.floor((status.uptime % 3600) / 60);
+  const rows = [
+    ["Version", status.version],
+    ["Running for", `${hours} h ${minutes} min`],
+    ["Bluetooth", status.bluetooth ? "On" : "Off"],
+    ["Simulated devices", status.simulated_devices],
+    ["Devices found but not yet identified", status.pending_devices],
+    ["Database", status.database],
+    ["Raw samples stored", status.rows.samples_raw.toLocaleString()],
+    ["One-minute averages stored", status.rows.rollup_1m.toLocaleString()],
+    ["One-hour averages stored", status.rows.rollup_1h.toLocaleString()],
+    ["Events stored", status.rows.events.toLocaleString()],
+  ];
+  $("#system-info tbody").replaceChildren(
+    ...rows.map(([label, value]) => el("tr", {}, el("th", { scope: "row" }, label), el("td", {}, value))),
+  );
+}
+
+// -- tabs and refresh -------------------------------------------------------
+
+function renderTab() {
+  for (const button of document.querySelectorAll("#tabs button")) {
+    button.setAttribute("aria-selected", String(button.dataset.tab === state.tab));
+  }
+  const none = state.devices.length === 0;
+  for (const panel of document.querySelectorAll("[data-panel]")) {
+    const deviceless = panel.id === "system" || panel.id === "events";
+    panel.hidden = panel.id !== state.tab || (none && !deviceless);
+  }
+  $("#empty").hidden = !none || state.tab === "system" || state.tab === "events";
+  if (state.tab !== "history") destroyCharts();
+  if (state.tab === "overview") renderOverview();
+  else if (state.tab === "history") renderHistory();
+  else if (state.tab === "settings") renderSettings();
+  else if (state.tab === "events") renderEvents();
+  else if (state.tab === "system") renderSystem();
+}
+
+async function refresh() {
+  try {
+    await loadDevices();
+    if (state.selected) await selectDevice(state.selected);
+    else {
+      renderHeader();
+      renderTab();
+    }
+    notice("");
+  } catch (error) {
+    notice(`Cannot reach SolixManager: ${error.message}`);
+  }
+}
+
+function connectStream() {
+  const stream = new EventSource("/api/v1/stream");
+  stream.addEventListener("telemetry", (message) => {
+    const event = JSON.parse(message.data);
+    const device = state.devices.find((candidate) => candidate.id === event.device);
+    if (!device) {
+      refresh();
+      return;
+    }
+    device.telemetry = event.telemetry;
+    device.last_update = event.ts;
+    if (state.detail && state.detail.id === event.device) {
+      state.detail.telemetry = event.telemetry;
+      for (const metric of state.detail.metrics) metric.value = event.telemetry[metric.key];
+    }
+    if (event.device === state.selected) {
+      renderHeader();
+      if (state.tab === "overview") renderOverview();
+    }
+  });
+  stream.addEventListener("state", () => refresh());
+  stream.addEventListener("open", () => notice(""));
+  stream.addEventListener("error", () => notice("Lost contact with SolixManager. Retrying…"));
+}
+
+$("#device-picker").addEventListener("change", (event) => selectDevice(event.target.value));
+$("#tabs").addEventListener("click", (event) => {
+  if (!event.target.dataset.tab) return;
+  location.hash = event.target.dataset.tab;
+});
+function tabFromAddress() {
+  const wanted = location.hash.slice(1);
+  if (document.querySelector(`#tabs button[data-tab="${CSS.escape(wanted)}"]`)) state.tab = wanted;
+}
+window.addEventListener("hashchange", () => {
+  tabFromAddress();
+  renderTab();
+});
+$("#ranges").addEventListener("click", (event) => {
+  if (!event.target.dataset.range) return;
+  state.range = event.target.dataset.range;
+  for (const button of document.querySelectorAll("#ranges button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.range === state.range));
+  }
+  renderHistory();
+});
+window.addEventListener("resize", () => {
+  for (const chart of state.charts) chart.setSize({ width: Math.max(300, chart.root.parentElement.clientWidth), height: 220 });
+});
+setInterval(renderHeader, 1000);
+setInterval(() => {
+  if (state.tab === "history" && ["1h", "6h"].includes(state.range)) renderHistory();
+}, 60000);
+
+tabFromAddress();
+refresh().then(connectStream);
