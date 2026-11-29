@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import platform
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from ..events import EventBus
@@ -183,8 +183,21 @@ class DeviceManager:
                 "ts": ts,
                 "telemetry": dict(telemetry),
                 "ports": ports(telemetry),
+                "controls": control_values(device.model, telemetry),
             }
         )
+
+
+def control_values(model: str, telemetry: Mapping[str, Value]) -> dict[str, str | None]:
+    """Which option each setting is on, according to the device's own readings."""
+    descriptor = descriptor_for(model)
+    result: dict[str, str | None] = {}
+    for control in descriptor.controls if descriptor else ():
+        current = telemetry.get(control.state_key)
+        result[control.name] = next(
+            (option for option, value in control.options.items() if value == current), None
+        )
+    return result
 
 
 def describe(view: DeviceView) -> dict[str, object]:
@@ -196,18 +209,14 @@ def describe(view: DeviceView) -> dict[str, object]:
         metrics.append(
             {"key": key, "label": spec.label, "unit": spec.unit, "kind": spec.kind, "value": value}
         )
-    controls = []
-    for control in descriptor.controls if descriptor else ():
-        current = view.telemetry.get(control.state_key)
-        selected = next(
-            (option for option, value in control.options.items() if value == current), None
-        )
-        controls.append(
-            {
-                "name": control.name,
-                "label": control.label,
-                "options": list(control.options),
-                "value": selected,
-            }
-        )
+    selected = control_values(view.model, view.telemetry)
+    controls = [
+        {
+            "name": control.name,
+            "label": control.label,
+            "options": list(control.options),
+            "value": selected[control.name],
+        }
+        for control in (descriptor.controls if descriptor else ())
+    ]
     return {"described": descriptor is not None, "metrics": metrics, "controls": controls}

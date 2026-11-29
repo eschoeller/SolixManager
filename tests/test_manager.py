@@ -111,6 +111,25 @@ async def test_updates_are_published(
     await manager.stop()
 
 
+async def test_updates_say_which_option_each_setting_is_on(
+    manager: DeviceManager, bus: EventBus, clock: FakeClock
+) -> None:
+    """A device may report a new setting seconds after accepting it; clients follow these."""
+    device = await add(manager, clock)
+    with bus.subscribe() as queue:
+        device.telemetry["is_display_on"] = False
+        device.telemetry["display_mode"] = "HIGH"
+        device._notify("telemetry")
+        (event,) = [
+            e
+            for e in (queue.get_nowait() for _ in range(queue.qsize()))
+            if e["type"] == "telemetry"
+        ]
+    assert event["controls"]["display"] == "off"
+    assert event["controls"]["display_mode"] == "HIGH"
+    await manager.stop()
+
+
 async def test_known_device_is_listed_offline_after_restart(
     store: Store, bus: EventBus, clock: FakeClock
 ) -> None:

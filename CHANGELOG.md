@@ -47,6 +47,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The settings page shows a change as soon as the device accepts it and then
+  follows the device's readings. Before, it could keep showing the old choice
+  until something else was clicked, because the device reports a new setting
+  a few seconds after taking it.
 - MCP tools now refuse an argument they do not have, naming the valid ones.
   Before, a misspelt argument was dropped and the tool answered with its
   default, for example a 24-hour summary when one hour was asked for.
