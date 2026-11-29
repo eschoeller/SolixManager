@@ -31,6 +31,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Battery health has its own history graph, at the bottom of the page, so it
+  no longer shares a scale with the battery level.
 - A power station that asks for its button to be pressed before trusting this
   computer is now reported as "waiting for approval" in the dashboard, the
   command line, the menu bar app, the API (`/api/v1/pending`) and to AI
