@@ -12,7 +12,7 @@ from collections.abc import Callable
 from ..models import Value
 from .base import DeviceState, ManagedDevice
 
-CAPACITY_WH = 230
+CAPACITY_WH = 192
 
 
 class MockDevice(ManagedDevice):

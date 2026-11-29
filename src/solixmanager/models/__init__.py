@@ -43,6 +43,8 @@ class ModelDescriptor:
     label: str
     metrics: tuple[MetricSpec, ...]
     controls: tuple[ControlSpec, ...] = ()
+    #: Nominal battery capacity, for runtime estimates.
+    capacity_wh: float | None = None
 
     def metric(self, key: str) -> MetricSpec | None:
         return next((m for m in self.metrics if m.key == key), None)

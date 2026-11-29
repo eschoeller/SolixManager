@@ -162,7 +162,7 @@ async def test_metrics_are_valid_prometheus(client: httpx.AsyncClient, device: M
 
     assert value("solix_device_connected") == 1
     assert 0 <= value("solix_battery_percent") <= 100
-    assert value("solix_battery_capacity_watt_hours") == 230
+    assert value("solix_battery_capacity") == 192
     assert "solix_power_in_watts" in families and "solix_temperature_celsius" in families
     assert value("solix_is_display_on") == 1
     states = {s.labels["key"]: s.labels["value"] for s in families["solix_device_state"].samples}

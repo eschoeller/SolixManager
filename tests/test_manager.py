@@ -36,7 +36,7 @@ async def test_mock_device_is_registered_and_stored(
     view = manager.view("c200dc")
     assert view is not None
     assert view.state is DeviceState.CONNECTED
-    assert view.telemetry["battery_capacity"] == 230
+    assert view.telemetry["battery_capacity"] == 192
     assert store.row_counts()["samples_raw"] > 10
     await manager.stop()
 
@@ -124,7 +124,7 @@ async def test_known_device_is_listed_offline_after_restart(
     views = second.views()
     assert len(views) == 1
     assert views[0].state is DeviceState.OFFLINE
-    assert views[0].telemetry["battery_capacity"] == 230, "last snapshot is remembered"
+    assert views[0].telemetry["battery_capacity"] == 192, "last snapshot is remembered"
 
 
 async def test_describe_lists_controls_with_current_value(

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from .devices import DeviceState, DeviceView
+from .models import descriptor_for
 from .store import DeviceRecord, Store
 
 
@@ -65,17 +66,25 @@ def estimate(
     """
     telemetry = view.telemetry
     percent = _number(telemetry.get("battery_percentage"))
-    capacity = _number(telemetry.get("battery_capacity"))
+    descriptor = descriptor_for(view.model)
+    capacity = descriptor.capacity_wh if descriptor else None
     result: dict[str, Any] = {
         "device": record.slug,
         "connected": view.state is DeviceState.CONNECTED,
         "reading_age_seconds": None if view.last_update is None else round(now - view.last_update),
     }
-    if percent is None or capacity is None or capacity <= 0:
+    if percent is None:
         return {
             **result,
             "available": False,
-            "reason": "This device does not report battery level and capacity.",
+            "reason": "This device does not report its battery level.",
+        }
+    if capacity is None:
+        return {
+            **result,
+            "available": False,
+            "battery_percentage": percent,
+            "reason": f"SolixManager does not know the battery capacity of the {view.model}.",
         }
 
     def recent(key: str) -> float:
@@ -101,8 +110,9 @@ def estimate(
             "hours_until_empty": round(stored / -net, 2) if net < 0 else None,
             "hours_until_full": round((capacity - stored) / net, 2) if net > 0 else None,
             "assumptions": (
-                "Input stays at its average of the last 15 minutes, the load is constant, "
-                "and conversion losses are ignored, so real runtime will be somewhat shorter."
+                "Uses the model's nominal capacity; a worn battery holds less. Input stays "
+                "at its average of the last 15 minutes, the load is constant, and conversion "
+                "losses are ignored, so real runtime will be somewhat shorter."
             ),
         }
     )

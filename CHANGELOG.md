@@ -28,3 +28,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   background at login, through launchd on macOS or systemd on Linux.
 - SolixBar, an optional macOS menu bar app that follows the daemon's live
   stream (`apps/macos/SolixBar`).
+
+### Fixed
+
+- Runtime estimates use the model's nominal capacity (192 Wh for the C200 DC)
+  rather than the device's own capacity reading, whose unit is not established.
