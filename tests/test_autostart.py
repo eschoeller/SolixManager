@@ -15,6 +15,7 @@ from solixmanager.autostart import (
     Result,
     daemon_command,
     launchd_plist,
+    systemd_quote,
     systemd_unit,
 )
 
@@ -52,8 +53,15 @@ def test_launchd_plist_restarts_after_a_crash_only(tmp_path: Path) -> None:
 
 def test_systemd_unit_quotes_awkward_paths() -> None:
     unit = systemd_unit(["/opt/my env/bin/python", "-m", "solixmanager", "run"])
-    assert "ExecStart='/opt/my env/bin/python' -m solixmanager run\n" in unit
+    assert 'ExecStart="/opt/my env/bin/python" "-m" "solixmanager" "run"\n' in unit
     assert "Restart=on-failure" in unit and "WantedBy=default.target" in unit
+
+
+def test_systemd_unit_neutralises_expansion() -> None:
+    unit = systemd_unit(["python", "--config", "/home/me/${NAME}/50%/x.toml"])
+    assert '"/home/me/$${NAME}/50%%/x.toml"' in unit
+    assert systemd_quote('a"b') == '"a\\"b"'
+    assert systemd_quote("a\\b") == '"a\\\\b"'
 
 
 def test_install_and_uninstall_on_macos(tmp_path: Path) -> None:

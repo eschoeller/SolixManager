@@ -211,6 +211,7 @@ async def test_token_is_required_beyond_loopback(tmp_path: Path, clock: FakeCloc
         bearer = await client.get("/api/v1/devices", headers={"Authorization": "Bearer s3cret"})
         assert bearer.status_code == 200
         assert (await client.get("/api/v1/devices?token=s3cret")).status_code == 200
+        assert (await client.get("/api/v1/devices?token=%C3%A9")).status_code == 401
         cookie = await client.get(
             "/api/v1/devices", headers={"Cookie": "solixmanager_token=s3cret"}
         )
@@ -236,3 +237,17 @@ async def test_event_stream_sends_snapshot_then_updates(
 
     assert await anext(stream) == ": keepalive\n\n"
     await stream.aclose()
+
+
+async def test_out_of_range_parameters_are_refused(
+    client: httpx.AsyncClient, device: MockDevice
+) -> None:
+    for path in (
+        "/api/v1/events?limit=0",
+        "/api/v1/events?limit=5000",
+        "/api/v1/devices/c200dc/history?metrics=power_out&points=0",
+        "/api/v1/devices/c200dc/estimate?load_watts=nan&hours=1",
+        "/api/v1/devices/c200dc/estimate?hours=inf",
+    ):
+        response = await client.get(path)
+        assert response.status_code == 400, path

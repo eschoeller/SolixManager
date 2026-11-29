@@ -149,10 +149,16 @@ async def test_estimate_needs_a_known_capacity(daemon: Daemon) -> None:
 
 async def test_estimate_rejects_nonsense(daemon: Daemon) -> None:
     service = LocalService(daemon)
-    with pytest.raises(ServiceError, match="negative"):
-        await service.estimate("c200dc", load_watts=-5)
-    with pytest.raises(ServiceError, match="greater than zero"):
-        await service.estimate("c200dc", hours=0)
+    for load in (-5, float("nan"), float("inf")):
+        with pytest.raises(ServiceError, match="load_watts"):
+            await service.estimate("c200dc", load_watts=load)
+    for hours in (0, float("nan"), float("inf")):
+        with pytest.raises(ServiceError, match="hours"):
+            await service.estimate("c200dc", hours=hours)
+    with pytest.raises(ServiceError, match="limit"):
+        await service.events(limit=0)
+    with pytest.raises(ServiceError, match="points"):
+        await service.history("c200dc", ["power_out"], points=0)
     with pytest.raises(ServiceError, match="No device"):
         await service.estimate("nope")
 

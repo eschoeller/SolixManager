@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from .devices import DeviceState, DeviceView
@@ -46,7 +47,7 @@ RECENT_SECONDS = 900
 
 
 def _number(value: object) -> float | None:
-    if isinstance(value, int | float) and not isinstance(value, bool):
+    if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value):
         return float(value)
     return None
 
@@ -73,11 +74,11 @@ def estimate(
         "connected": view.state is DeviceState.CONNECTED,
         "reading_age_seconds": None if view.last_update is None else round(now - view.last_update),
     }
-    if percent is None:
+    if percent is None or not 0 <= percent <= 100:
         return {
             **result,
             "available": False,
-            "reason": "This device does not report its battery level.",
+            "reason": "This device is not reporting a usable battery level.",
         }
     if capacity is None:
         return {

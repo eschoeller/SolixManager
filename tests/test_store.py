@@ -145,3 +145,91 @@ def test_events_newest_first_and_filtered(store: Store, clock: FakeClock) -> Non
     only = store.events(device_id=one.id)
     assert len(only) == 1 and only[0]["new"] == "CHARGING"
     assert store.events(before_id=events[0]["id"])[0]["id"] == events[1]["id"]
+
+
+def test_failed_write_does_not_wedge_the_store(store: Store, clock: FakeClock) -> None:
+    device = store.upsert_device("A", "C200DC", "One")
+
+    class Unserialisable:
+        pass
+
+    with pytest.raises(TypeError):
+        store.write(device.id, clock(), {"brand_new": 1.0}, {"bad": Unserialisable()})  # type: ignore[dict-item]
+    # The failed update left nothing behind, and later writes still work.
+    store.write(device.id, clock(), {"brand_new": 2.0}, {"brand_new": 2.0})
+    store.maintain()
+    points = store.history(device.id, ["brand_new"], clock() - 10, clock() + 10)["brand_new"]
+    assert [point[1] for point in points] == [2.0]
+
+
+def test_non_finite_values_are_dropped(store: Store, clock: FakeClock) -> None:
+    device = store.upsert_device("A", "C200DC", "One")
+    store.write(
+        device.id,
+        clock(),
+        {"power": float("nan"), "level": float("inf"), "ok": 5.0},
+        {"power": float("nan"), "ok": 5.0},
+    )
+    history = store.history(device.id, ["power", "level", "ok"], clock() - 10, clock() + 10)
+    assert history["power"] == [] and history["level"] == [] and len(history["ok"]) == 1
+    reloaded = store.device(device.slug)
+    assert reloaded is not None and reloaded.snapshot == {"power": None, "ok": 5.0}
+
+
+def test_partial_periods_are_integrated_in_proportion(store: Store, clock: FakeClock) -> None:
+    start = clock()
+    device_id = fill(store, clock, 3 * HOUR)
+    quarter = (start + 1800, start + 2700)
+    first = (start, start + 900)
+    assert store.integral(device_id, "power", *quarter) == pytest.approx(25, abs=0.1)
+    assert store.integral(device_id, "power", *first) == pytest.approx(25, abs=0.1)
+    store.maintain()  # the same questions after rollup
+    assert store.integral(device_id, "power", *quarter) == pytest.approx(25, abs=0.1)
+    assert store.integral(device_id, "power", *first) == pytest.approx(25, abs=0.1)
+
+
+def test_partial_periods_once_only_hourly_data_remains(store: Store, clock: FakeClock) -> None:
+    start = clock()
+    device_id = fill(store, clock, 5 * DAY, every=300)
+    store.maintain()
+    # Five days back only hourly buckets remain; a quarter of an hour of a
+    # constant 100 W, sampled every five minutes with a one-minute hold, is a
+    # quarter of that hour's 20 Wh.
+    assert store.integral(device_id, "power", start + 1800, start + 2700) == pytest.approx(
+        5, abs=0.1
+    )
+    whole = store.integral(device_id, "power", start, clock())
+    assert whole == pytest.approx(5 * 24 * 20, rel=0.01)
+
+
+def test_held_value_is_split_across_minutes(store: Store, clock: FakeClock) -> None:
+    device = store.upsert_device("A", "C200DC", "One")
+    start = clock()
+    store.write(device.id, start + 59, {"power": 3600}, {})
+    store.write(device.id, start + 61, {"power": 0}, {})
+    clock.advance(600)
+    assert store.integral(device.id, "power", start, start + 60) == pytest.approx(1)
+    assert store.integral(device.id, "power", start + 60, start + 120) == pytest.approx(1)
+    store.maintain()
+    assert store.integral(device.id, "power", start, start + 120) == pytest.approx(2)
+    points = dict(
+        (point[0], point[1])
+        for point in store.history(device.id, ["power"], start, start + 120, step=60)["power"]
+    )
+    assert points == {int(start): 3600, int(start) + 60: 0}
+
+
+def test_energy_is_the_same_before_and_after_rollup_and_pruning(
+    store: Store, clock: FakeClock
+) -> None:
+    start = clock()
+    device = store.upsert_device("A", "C200DC", "One")
+    value = 10.0
+    for step in range(0, 2 * DAY, 20):
+        value = (value * 7 + 3) % 90
+        store.write(device.id, start + step, {"power": value}, {})
+    clock.advance(2 * DAY)
+    before = store.integral(device.id, "power", start, clock())
+    store.maintain()
+    assert store.row_counts()["samples_raw"] < 2 * DAY / 20, "old raw samples were pruned"
+    assert store.integral(device.id, "power", start, clock()) == pytest.approx(before, rel=1e-6)

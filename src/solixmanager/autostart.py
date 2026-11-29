@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import platform
 import plistlib
-import shlex
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -60,6 +59,13 @@ def launchd_plist(command: Sequence[str], log_directory: Path) -> bytes:
     )
 
 
+def systemd_quote(argument: str) -> str:
+    """Quote one argument for ExecStart, where % and $ are expanded by systemd."""
+    escaped = argument.replace("\\", "\\\\").replace('"', '\\"')
+    escaped = escaped.replace("%", "%%").replace("$", "$$")
+    return f'"{escaped}"'
+
+
 def systemd_unit(command: Sequence[str]) -> str:
     return (
         "[Unit]\n"
@@ -67,7 +73,7 @@ def systemd_unit(command: Sequence[str]) -> str:
         "After=bluetooth.target\n"
         "\n"
         "[Service]\n"
-        f"ExecStart={shlex.join(command)}\n"
+        f"ExecStart={' '.join(systemd_quote(part) for part in command)}\n"
         "Restart=on-failure\n"
         "RestartSec=5\n"
         "\n"

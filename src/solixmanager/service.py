@@ -8,6 +8,7 @@ so it uses :class:`RemoteService` to ask the daemon over HTTP.
 from __future__ import annotations
 
 import asyncio
+import math
 from typing import Any, Protocol
 from urllib.parse import quote, urlencode
 
@@ -18,6 +19,9 @@ from .devices import ControlError, DeviceView
 from .devices.manager import describe
 from .store import DeviceRecord
 from .timeparse import parse_span, resolve_period
+
+MAX_POINTS = 5000
+MAX_EVENTS = 1000
 
 
 class ServiceError(Exception):
@@ -120,6 +124,8 @@ class LocalService:
         keys = [key.strip() for key in metrics if key.strip()]
         if not keys:
             raise ServiceError(400, "Name at least one metric")
+        if points is not None and not 1 <= points <= MAX_POINTS:
+            raise ServiceError(400, f"points must be between 1 and {MAX_POINTS}")
         step_seconds: int | None = None
         try:
             if step:
@@ -150,10 +156,10 @@ class LocalService:
         self, device: str, load_watts: float | None = None, hours: float | None = None
     ) -> dict[str, Any]:
         view, record = self._view(device), self._record(device)
-        if load_watts is not None and load_watts < 0:
-            raise ServiceError(400, "load_watts cannot be negative")
-        if hours is not None and hours <= 0:
-            raise ServiceError(400, "hours must be greater than zero")
+        if load_watts is not None and not (math.isfinite(load_watts) and load_watts >= 0):
+            raise ServiceError(400, "load_watts must be a number that is not negative")
+        if hours is not None and not (math.isfinite(hours) and hours > 0):
+            raise ServiceError(400, "hours must be a number greater than zero")
         return await asyncio.to_thread(
             insights.estimate, self._store, record, view, self._daemon.now(), load_watts, hours
         )
@@ -161,6 +167,8 @@ class LocalService:
     async def events(
         self, device: str | None = None, limit: int = 100, before: int | None = None
     ) -> list[dict[str, Any]]:
+        if not 1 <= limit <= MAX_EVENTS:
+            raise ServiceError(400, f"limit must be between 1 and {MAX_EVENTS}")
         device_id = self._record(device).id if device else None
         return self._store.events(device_id=device_id, limit=limit, before_id=before)
 

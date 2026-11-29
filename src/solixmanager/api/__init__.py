@@ -96,9 +96,7 @@ def create_app(daemon: Daemon, manage_daemon: bool = True) -> FastAPI:
         start: Annotated[str | None, Query(description="Unix seconds or ISO 8601")] = None,
         end: Annotated[str | None, Query(description="Unix seconds or ISO 8601")] = None,
         step: Annotated[str | None, Query(description="Bucket size, e.g. 60s or 5m")] = None,
-        points: Annotated[
-            int | None, Query(ge=1, le=5000, description="Aim for this many points")
-        ] = None,
+        points: Annotated[int | None, Query(description="Aim for this many points")] = None,
     ) -> dict[str, Any]:
         return await service.history(device, metrics.split(","), span, start, end, step, points)
 
@@ -126,7 +124,7 @@ def create_app(daemon: Daemon, manage_daemon: bool = True) -> FastAPI:
     @app.get("/api/v1/events")
     async def events(
         device: str | None = None,
-        limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+        limit: int = 100,
         before: int | None = None,
     ) -> list[dict[str, Any]]:
         return await service.events(device, limit, before)

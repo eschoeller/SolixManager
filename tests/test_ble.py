@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import asyncio
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from SolixBLE.states import DisplayTimeout, LightStatus
 
-from solixmanager.devices import ControlError, DeviceManager, DeviceState
-from solixmanager.devices.ble import BleDevice, is_solix, normalise, read_properties
+from solixmanager.devices import ControlError, DeviceManager, DeviceState, ble
+from solixmanager.devices.ble import (
+    BleDevice,
+    BleSupervisor,
+    is_solix,
+    normalise,
+    read_properties,
+)
 from solixmanager.events import EventBus
 from solixmanager.store import Store
 
@@ -27,6 +34,8 @@ class C200DC:
         self.negotiated = False
         self.available = False
         self.calls: list[tuple[str, Any]] = []
+        self.last_update: datetime | None = None
+        self.packets = 0
 
     def add_callback(self, callback: Any) -> None:
         self.callbacks.append(callback)
@@ -38,10 +47,17 @@ class C200DC:
     async def disconnect(self) -> None:
         self.negotiated = False
 
-    def push_telemetry(self) -> None:
+    def receive_packet(self, changed: bool = True) -> None:
+        """A telemetry packet arrives; SolixBLE only calls back if it changed anything."""
         self.available = True
-        for callback in self.callbacks:
-            callback()
+        self.packets += 1
+        self.last_update = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=self.packets)
+        if changed:
+            for callback in self.callbacks:
+                callback()
+
+    def push_telemetry(self) -> None:
+        self.receive_packet()
 
     @property
     def battery_percentage(self) -> int:
@@ -181,3 +197,89 @@ async def test_control_failure_is_reported() -> None:
     await device.start()
     with pytest.raises(ControlError, match="device said no"):
         await device.control("display_timeout", "S60")
+
+
+async def test_unchanged_packets_are_still_recorded(
+    store: Store, bus: EventBus, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ble, "POLL_SECONDS", 0.01)
+    manager = DeviceManager(store, bus, clock=clock, host="test-host")
+    device = make_device()
+    await manager.add(device)
+    device._device.receive_packet()
+    first = device.last_update
+    # A steady load: packets keep arriving but SolixBLE stays silent.
+    for _ in range(3):
+        device._device.receive_packet(changed=False)
+        await asyncio.sleep(0.05)
+    assert device.last_update is not None and first is not None
+    assert device.last_update == first + 3
+    record = store.device("c200dc")
+    assert record is not None
+    clock.now = first + 60  # the store judges tiers by its own clock
+    points = store.history(record.id, ["battery_percentage"], first - 1, first + 10, step=1)
+    assert len(points["battery_percentage"]) == 4, "one stored sample per packet"
+
+    # No new packet, nothing new stored.
+    await asyncio.sleep(0.05)
+    assert device.last_update == first + 3
+    await manager.stop()
+
+
+async def test_link_lost_during_setup_does_not_stay_connecting() -> None:
+    class DropsDuringSetup(C200DC):
+        async def connect(self) -> bool:
+            self.negotiated = False  # SolixBLE reports success but the link is gone
+            return True
+
+    device = make_device(DropsDuringSetup)
+    await device.start()
+    assert device.state is DeviceState.OFFLINE
+    await device.stop()
+
+
+async def test_connect_that_never_finishes_is_abandoned(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Hangs(C200DC):
+        async def connect(self) -> bool:
+            await asyncio.sleep(3600)
+            return True
+
+    monkeypatch.setattr(ble, "CONNECT_TIMEOUT", 0.05)
+    device = make_device(Hangs)
+    await device.start()
+    assert device.state is DeviceState.OFFLINE
+
+
+async def test_supervisor_makes_one_attempt_per_address_at_a_time(
+    store: Store, bus: EventBus, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts = 0
+    release = asyncio.Event()
+
+    class Slow(C200DC):
+        async def connect(self) -> bool:
+            nonlocal attempts
+            attempts += 1
+            await release.wait()
+            return await super().connect()
+
+    monkeypatch.setattr(ble, "device_class_from_advertisement", lambda *_: Slow)
+    manager = DeviceManager(store, bus, clock=clock, host="test-host")
+    supervisor = BleSupervisor(manager, retry_after=0)
+    ble_device = SimpleNamespace(address="00:11:22:33:44:55", name="Anker SOLIX C200 DC")
+    advertisement = SimpleNamespace(
+        local_name="Anker SOLIX C200 DC", manufacturer_data={0xFFFF: b""}, service_uuids=[]
+    )
+    for _ in range(3):
+        supervisor._detected(ble_device, advertisement)  # type: ignore[arg-type]
+        await asyncio.sleep(0.01)
+    assert attempts == 1, "repeated advertisements do not start overlapping attempts"
+
+    release.set()
+    await asyncio.sleep(0.05)
+    assert supervisor._busy == set()
+    supervisor._detected(ble_device, advertisement)  # type: ignore[arg-type]
+    await asyncio.sleep(0.01)
+    assert attempts == 1, "a connected device is left alone"
+    await supervisor.stop()
+    await manager.stop()

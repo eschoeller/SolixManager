@@ -17,9 +17,13 @@ final class Model: ObservableObject {
         devices.first { $0.id == selectedID } ?? devices.first
     }
 
+    private var generation = 0
+
     func start() {
         guard task == nil else { return }
-        task = Task { await run() }
+        generation += 1
+        let mine = generation
+        task = Task { await run(mine) }
     }
 
     func restart() {
@@ -29,19 +33,28 @@ final class Model: ObservableObject {
     }
 
     /// Follows the daemon for as long as the app runs, reconnecting when it goes away.
-    private func run() async {
-        while !Task.isCancelled {
+    ///
+    /// A cancelled run can still be finishing an await when its replacement
+    /// starts, so each run only touches the published state while it is current.
+    private func run(_ mine: Int) async {
+        while !Task.isCancelled, mine == generation {
             do {
-                devices = try await client.devices()
+                let listed = try await client.devices()
+                guard mine == generation else { return }
+                devices = listed
                 reachable = true
                 for try await event in client.events() {
+                    guard mine == generation else { return }
                     if !apply(event, to: &devices) {
-                        devices = try await client.devices()
+                        let refreshed = try await client.devices()
+                        guard mine == generation else { return }
+                        devices = refreshed
                     }
                 }
             } catch {
                 // Fall through to retry: the daemon is not running or was restarted.
             }
+            guard mine == generation else { return }
             reachable = false
             try? await Task.sleep(for: .seconds(5))
         }
