@@ -48,3 +48,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - systemd unit paths containing `%` or `$` are escaped.
 - Non-finite numbers and out-of-range limits are refused consistently by the
   API and MCP tools; a non-ASCII token is refused instead of causing an error.
+- A power station that advertises a handshake capability it does not honour
+  (seen on the C200 DC) is retried without that hint, and the mode that worked
+  is remembered. Failed connection attempts now back off, up to 15 minutes,
+  instead of holding the power station's only connection every 30 seconds.

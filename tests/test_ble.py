@@ -30,6 +30,7 @@ class C200DC:
     connect_result = True
 
     def __init__(self, ble_device: Any, advertisement: Any) -> None:
+        self.advertisement = advertisement
         self.callbacks: list[Any] = []
         self.negotiated = False
         self.available = False
@@ -281,5 +282,84 @@ async def test_supervisor_makes_one_attempt_per_address_at_a_time(
     supervisor._detected(ble_device, advertisement)  # type: ignore[arg-type]
     await asyncio.sleep(0.01)
     assert attempts == 1, "a connected device is left alone"
+    await supervisor.stop()
+    await manager.stop()
+
+
+def advertising() -> tuple[Any, Any]:
+    ble_device = SimpleNamespace(address="00:11:22:33:44:55", name="Anker SOLIX C200 DC")
+    advertisement = SimpleNamespace(
+        local_name="Anker SOLIX C200 DC", manufacturer_data={0xFFFF: b""}, service_uuids=[]
+    )
+    return ble_device, advertisement
+
+
+async def test_failed_attempt_is_retried_without_the_protocol_hint(
+    store: Store, bus: EventBus, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class MisleadingCapability(C200DC):
+        """Like the real C200 DC: advertises a capability it does not honour."""
+
+        async def connect(self) -> bool:
+            if self.advertisement is not None:
+                return False
+            return await super().connect()
+
+    monkeypatch.setattr(ble, "device_class_from_advertisement", lambda *_: MisleadingCapability)
+    manager = DeviceManager(store, bus, clock=clock, host="test-host")
+    supervisor = BleSupervisor(manager, retry_after=0)
+    ble_device, advertisement = advertising()
+
+    supervisor._detected(ble_device, advertisement)
+    await asyncio.sleep(0.02)
+    first = supervisor._devices["00:11:22:33:44:55"]
+    assert first.used_hint is True and first.state is DeviceState.OFFLINE
+
+    supervisor._detected(ble_device, advertisement)
+    await asyncio.sleep(0.02)
+    second = supervisor._devices["00:11:22:33:44:55"]
+    assert second.used_hint is False and second.state is DeviceState.CONNECTED
+    assert supervisor._failures["00:11:22:33:44:55"] == 0
+
+    # After a later drop the mode that worked is tried first.
+    second._set_state(DeviceState.OFFLINE)
+    supervisor._detected(ble_device, advertisement)
+    await asyncio.sleep(0.02)
+    third = supervisor._devices["00:11:22:33:44:55"]
+    assert third.used_hint is False and third.state is DeviceState.CONNECTED
+    await supervisor.stop()
+    await manager.stop()
+
+
+async def test_repeated_failures_back_off(
+    store: Store, bus: EventBus, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts = 0
+
+    class Unreachable(C200DC):
+        async def connect(self) -> bool:
+            nonlocal attempts
+            attempts += 1
+            return False
+
+    monkeypatch.setattr(ble, "device_class_from_advertisement", lambda *_: Unreachable)
+    manager = DeviceManager(store, bus, clock=clock, host="test-host")
+    supervisor = BleSupervisor(manager, retry_after=30)
+    ble_device, advertisement = advertising()
+    address = ble_device.address
+
+    assert supervisor.retry_delay(address) == 30
+    supervisor._detected(ble_device, advertisement)
+    await asyncio.sleep(0.02)
+    assert attempts == 1 and supervisor.retry_delay(address) == 60
+
+    # Advertisements keep arriving, but nothing is attempted inside the delay.
+    for _ in range(5):
+        supervisor._detected(ble_device, advertisement)
+    await asyncio.sleep(0.02)
+    assert attempts == 1
+
+    supervisor._failures[address] = 20
+    assert supervisor.retry_delay(address) == ble.MAX_RETRY_SECONDS
     await supervisor.stop()
     await manager.stop()
