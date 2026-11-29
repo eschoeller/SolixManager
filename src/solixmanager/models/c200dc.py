@@ -13,10 +13,12 @@ _PORTS = (
 C200DC = ModelDescriptor(
     model="C200DC",
     label="Anker SOLIX C200 DC",
+    capacity_wh=192,
     metrics=(
         MetricSpec("battery_percentage", "Battery", "%"),
         MetricSpec("battery_health", "Battery health", "%"),
-        MetricSpec("battery_capacity", "Battery capacity", "Wh"),
+        # The device reports a capacity figure whose unit is not established.
+        MetricSpec("battery_capacity", "Battery capacity (raw reading)"),
         MetricSpec("temperature", "Temperature", "°C"),
         MetricSpec("power_in", "Power in", "W"),
         MetricSpec("power_out", "Power out", "W"),

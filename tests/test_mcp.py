@@ -13,6 +13,7 @@ from mcp.client.client import Client as McpClient
 from mcp.client.stdio import StdioServerParameters
 from mcp.types import TextContent
 
+from solixmanager import insights
 from solixmanager.api import create_app
 from solixmanager.client import Client
 from solixmanager.config import Config
@@ -97,7 +98,7 @@ async def test_estimate_runtime_answers_can_i_run_this(daemon: Daemon) -> None:
     async with McpClient(build_server(LocalService(daemon))) as client:
         idle = payload(await client.call_tool("estimate_runtime", {"device": "c200dc"}))
         stored = idle["stored_energy_wh"]
-        assert idle["available"] is True and 0 <= stored <= 230
+        assert idle["available"] is True and 0 <= stored <= 192
 
         small = payload(
             await client.call_tool(
@@ -121,16 +122,29 @@ async def test_estimate_arithmetic(daemon: Daemon, clock: FakeClock) -> None:
     service = LocalService(daemon)
     view = daemon.manager.view("c200dc")
     assert view is not None
-    # Pin the readings: half of a 230 Wh battery, nothing coming in.
+    # Pin the readings: half of a 192 Wh battery, nothing coming in. The
+    # device's own capacity reading is deliberately absurd: it must be ignored.
     live = daemon.manager._by_slug["c200dc"]
-    live.telemetry = {**live.telemetry, "battery_percentage": 50, "battery_capacity": 230}
+    live.telemetry = {**live.telemetry, "battery_percentage": 50, "battery_capacity": 65535}
     clock.advance(3600)  # no recent history, so current readings are used
     live.telemetry["power_in"] = 0
-    result = await service.estimate("c200dc", load_watts=23, hours=2)
-    assert result["stored_energy_wh"] == 115
-    assert result["hours_until_empty"] == 5
+    result = await service.estimate("c200dc", load_watts=24, hours=2)
+    assert result["battery_capacity_wh"] == 192
+    assert result["stored_energy_wh"] == 96
+    assert result["hours_until_empty"] == 4
     assert result["can_sustain"] is True
-    assert result["ending_battery_percentage"] == 30
+    assert result["ending_battery_percentage"] == 25
+
+
+async def test_estimate_needs_a_known_capacity(daemon: Daemon) -> None:
+    live = daemon.manager._by_slug["c200dc"]
+    view = daemon.manager.view("c200dc")
+    record = daemon.manager.record("c200dc")
+    assert view is not None and record is not None
+    view.model = "Generic"
+    result = insights.estimate(daemon.store, record, view, daemon.now())
+    assert result["available"] is False and "Generic" in result["reason"]
+    assert live.model == "C200DC"
 
 
 async def test_estimate_rejects_nonsense(daemon: Daemon) -> None:

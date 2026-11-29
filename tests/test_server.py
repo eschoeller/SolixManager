@@ -68,7 +68,7 @@ async def test_stream_delivers_live_updates(served: Config) -> None:
             if line.startswith("event: "):
                 kinds.append(line[7:])
             if line.startswith("data: ") and kinds[-1] == "telemetry":
-                assert json.loads(line[6:])["telemetry"]["battery_capacity"] == 230
+                assert json.loads(line[6:])["telemetry"]["battery_capacity"] == 192
                 break
     assert kinds[0] == "device" and "telemetry" in kinds
 
