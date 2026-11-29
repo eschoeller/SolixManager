@@ -73,4 +73,5 @@ class LocalOnlyMiddleware:
             candidates.append(cookie[TOKEN_COOKIE].value)
         query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
         candidates.extend(query.get("token", []))
-        return any(hmac.compare_digest(candidate, self.token) for candidate in candidates)
+        expected = self.token.encode()
+        return any(hmac.compare_digest(candidate.encode(), expected) for candidate in candidates)

@@ -103,10 +103,18 @@ async function loadDevices() {
   picker.hidden = state.devices.length === 0;
 }
 
+let selection = 0;
+
 async function selectDevice(id) {
+  // Responses can arrive out of order when the user switches quickly; only
+  // the most recent selection may set what is on screen.
+  const mine = ++selection;
+  if (!state.detail || state.detail.id !== id) state.detail = null;
   state.selected = id;
   localStorage.setItem("solixmanager.device", id);
-  state.detail = await api(`/api/v1/devices/${encodeURIComponent(id)}`);
+  const detail = await api(`/api/v1/devices/${encodeURIComponent(id)}`);
+  if (mine !== selection) return;
+  state.detail = detail;
   renderHeader();
   renderTab();
 }
@@ -219,7 +227,10 @@ function align(seriesByKey, keys) {
   return [xs, ...columns];
 }
 
+let historyRender = 0;
+
 async function renderHistory() {
+  const mine = ++historyRender;
   destroyCharts();
   const container = $("#charts");
   container.replaceChildren();
@@ -243,7 +254,8 @@ async function renderHistory() {
     notice(`Could not load history: ${error.message}`);
     return;
   }
-  if (id !== state.selected || state.tab !== "history") return;
+  // A newer request (another period, device or tab) owns the charts now.
+  if (mine !== historyRender || id !== state.selected || state.tab !== "history") return;
   notice("");
   $("#summary").textContent =
     `Energy in ${summary.energy_in_wh} Wh · out ${summary.energy_out_wh} Wh` +
@@ -308,6 +320,7 @@ function renderSettings() {
           disabled: connected ? false : "",
           onclick: async (event) => {
             error.textContent = "";
+            if (detail.id !== state.selected || state.detail !== detail) return;
             event.target.disabled = true;
             try {
               await api(`/api/v1/devices/${encodeURIComponent(detail.id)}/controls/${control.name}`, {
@@ -459,7 +472,9 @@ function connectStream() {
     }
   });
   stream.addEventListener("state", () => refresh());
-  stream.addEventListener("open", () => notice(""));
+  // Whatever happened while the stream was down was missed, so start from
+  // the daemon's current state every time it (re)opens.
+  stream.addEventListener("open", () => refresh());
   stream.addEventListener("error", () => notice("Lost contact with SolixManager. Retrying…"));
 }
 
@@ -493,4 +508,5 @@ setInterval(() => {
 }, 60000);
 
 tabFromAddress();
-refresh().then(connectStream);
+refresh();
+connectStream();

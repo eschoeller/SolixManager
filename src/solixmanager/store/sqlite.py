@@ -9,11 +9,13 @@ yet is still returned.
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -129,9 +131,26 @@ class Store:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=NORMAL")
         self._db.executescript(_SCHEMA)
-        self._metric_ids: dict[str, int] = {
+        self._metric_ids: dict[str, int] = {}
+        self._load_metric_ids()
+
+    def _load_metric_ids(self) -> None:
+        self._metric_ids = {
             row["key"]: row["id"] for row in self._db.execute("SELECT id, key FROM metrics")
         }
+
+    @contextmanager
+    def _transaction(self) -> Iterator[None]:
+        with self._lock:
+            self._db.execute("BEGIN")
+            try:
+                yield
+            except BaseException:
+                self._db.execute("ROLLBACK")
+                # Metric ids handed out inside the failed transaction no longer exist.
+                self._load_metric_ids()
+                raise
+            self._db.execute("COMMIT")
 
     def close(self) -> None:
         with self._lock:
@@ -231,24 +250,31 @@ class Store:
         snapshot: Mapping[str, Value],
         units: Mapping[str, str] | None = None,
     ) -> None:
-        """Store one telemetry update: numeric samples plus the full snapshot."""
+        """Store one telemetry update: numeric samples plus the full snapshot.
+
+        Values that are not finite numbers are dropped: they cannot be stored
+        or averaged, and one bad reading must not cost the rest of the update.
+        """
         when = int(ts)
         units = units or {}
-        with self._lock:
-            self._db.execute("BEGIN")
+        clean = {
+            key: (None if isinstance(value, float) and not math.isfinite(value) else value)
+            for key, value in snapshot.items()
+        }
+        with self._transaction():
             self._db.executemany(
                 "INSERT OR REPLACE INTO samples_raw (device_id, metric_id, ts, value)"
                 " VALUES (?, ?, ?, ?)",
                 [
                     (device_id, self._metric_id(key, units.get(key, "")), when, float(value))
                     for key, value in samples.items()
+                    if math.isfinite(value)
                 ],
             )
             self._db.execute(
                 "UPDATE devices SET last_update = ?, last_seen = ?, last_snapshot = ? WHERE id = ?",
-                (when, when, json.dumps(snapshot), device_id),
+                (when, when, json.dumps(clean), device_id),
             )
-            self._db.execute("COMMIT")
 
     def add_event(
         self,
@@ -300,20 +326,24 @@ class Store:
     def maintain(self) -> None:
         """Roll completed buckets up and prune each tier past its retention."""
         now = int(self._clock())
-        with self._lock:
-            self._db.execute("BEGIN")
+        with self._transaction():
             minute_until = self._roll_minutes(now)
             hour_until = self._roll_hours(minute_until)
             if minute_until is not None:
-                cutoff = min(int(now - self.raw_days * DAY), minute_until)
-                self._db.execute("DELETE FROM samples_raw WHERE ts < ?", (cutoff,))
+                # Keep one gap of rolled samples: the next pass needs them to
+                # carry a held value into its first bucket.
+                cutoff = min(int(now - self.raw_days * DAY), minute_until - GAP_SECONDS)
+                if cutoff > (self._meta("raw_pruned_before") or 0):
+                    self._db.execute("DELETE FROM samples_raw WHERE ts < ?", (cutoff,))
+                    self._set_meta("raw_pruned_before", cutoff)
             if hour_until is not None:
                 cutoff = min(int(now - self.minute_days * DAY), hour_until)
-                self._db.execute("DELETE FROM rollup_1m WHERE bucket < ?", (cutoff,))
+                if cutoff > (self._meta("minute_pruned_before") or 0):
+                    self._db.execute("DELETE FROM rollup_1m WHERE bucket < ?", (cutoff,))
+                    self._set_meta("minute_pruned_before", cutoff)
             self._db.execute(
                 "DELETE FROM events WHERE ts < ?", (int(now - self.minute_days * DAY),)
             )
-            self._db.execute("COMMIT")
 
     def _roll_minutes(self, now: int) -> int | None:
         until = self._meta("rollup_1m_until")
@@ -326,15 +356,29 @@ class Store:
         # to measure its duration against.
         target = (now - 2 * GAP_SECONDS) // 60 * 60
         if target > until:
+            # A sample's value holds until the next sample, for at most one gap.
+            # That is never longer than a bucket, so it reaches at most into the
+            # following bucket: "own" rows are a sample in its own bucket, the
+            # others are the part of a held value that spills into the next.
             self._db.execute(
-                "INSERT OR REPLACE INTO rollup_1m"
-                " SELECT device_id, metric_id, ts / 60 * 60, MIN(value), MAX(value), AVG(value),"
-                "        COUNT(*), SUM(value * MIN(dt, :gap)) / 3600.0"
-                " FROM (SELECT device_id, metric_id, ts, value,"
-                "              COALESCE(LEAD(ts) OVER (PARTITION BY device_id, metric_id"
-                "                                      ORDER BY ts) - ts, :gap) AS dt"
-                "       FROM samples_raw WHERE ts >= :start AND ts < :stop + 2 * :gap)"
-                " WHERE ts < :stop GROUP BY 1, 2, 3",
+                "WITH held AS ("
+                "  SELECT device_id, metric_id, ts, value, ts / 60 * 60 AS b,"
+                "         MIN(COALESCE(LEAD(ts) OVER (PARTITION BY device_id, metric_id"
+                "                                     ORDER BY ts) - ts, :gap), :gap) AS hold"
+                "  FROM samples_raw WHERE ts >= :start - :gap AND ts < :stop + 2 * :gap),"
+                " parts AS ("
+                "  SELECT device_id, metric_id, b, value, 1 AS own,"
+                "         value * (MIN(ts + hold, b + 60) - ts) AS area FROM held"
+                "  UNION ALL"
+                "  SELECT device_id, metric_id, b + 60, value, 0,"
+                "         value * (ts + hold - b - 60) FROM held WHERE ts + hold > b + 60)"
+                " INSERT OR REPLACE INTO rollup_1m"
+                " SELECT device_id, metric_id, b,"
+                "        COALESCE(MIN(CASE WHEN own THEN value END), MIN(value)),"
+                "        COALESCE(MAX(CASE WHEN own THEN value END), MAX(value)),"
+                "        COALESCE(AVG(CASE WHEN own THEN value END), AVG(value)),"
+                "        SUM(own), SUM(area) / 3600.0"
+                " FROM parts WHERE b >= :start AND b < :stop GROUP BY 1, 2, 3",
                 {"gap": GAP_SECONDS, "start": until, "stop": target},
             )
             until = target
@@ -355,7 +399,8 @@ class Store:
             self._db.execute(
                 "INSERT OR REPLACE INTO rollup_1h"
                 " SELECT device_id, metric_id, bucket / 3600 * 3600, MIN(min), MAX(max),"
-                "        SUM(avg * count) / SUM(count), SUM(count), SUM(integral)"
+                "        COALESCE(SUM(avg * count) / NULLIF(SUM(count), 0), AVG(avg)),"
+                "        SUM(count), SUM(integral)"
                 " FROM rollup_1m WHERE bucket >= ? AND bucket < ? GROUP BY 1, 2, 3",
                 (until, target),
             )
@@ -415,7 +460,8 @@ class Store:
             f" AND ts >= {max(start, minute_until)} AND ts < {end}",
         ]
         return self._db.execute(
-            "SELECT metric_id, b, SUM(total) / SUM(n) AS avg, MIN(lo) AS lo, MAX(hi) AS hi"
+            "SELECT metric_id, b, COALESCE(SUM(total) / NULLIF(SUM(n), 0), AVG(lo)) AS avg,"
+            " MIN(lo) AS lo, MAX(hi) AS hi"
             f" FROM ({' UNION ALL '.join(parts)}) GROUP BY metric_id, b ORDER BY b"
         ).fetchall()
 
@@ -457,40 +503,68 @@ class Store:
         return rows[0]["avg"], rows[0]["lo"], rows[0]["hi"]
 
     def integral(self, device_id: int, key: str, start: float, end: float) -> float:
-        """Integrate a metric over time, in value-hours (watts give watt-hours)."""
+        """Integrate a metric over time, in value-hours (watts give watt-hours).
+
+        Raw samples are used wherever they are still kept and are clipped
+        exactly to the period. Older parts come from the one-minute and then
+        the one-hour tier; a bucket only partly inside the period contributes
+        in proportion to the overlap.
+        """
         begin, stop = int(start), int(end)
+        if stop <= begin:
+            return 0.0
         with self._lock:
             metric_id = self._metric_ids.get(key)
             if metric_id is None:
                 return 0.0
-            minute_until = self._meta("rollup_1m_until") or 0
-            hour_until = self._meta("rollup_1h_until") or 0
-            total = 0.0
-            for table, lower, upper in (
-                ("rollup_1h", begin, min(stop, hour_until)),
-                ("rollup_1m", max(begin, hour_until), min(stop, minute_until)),
-            ):
+            raw_pruned = self._meta("raw_pruned_before") or 0
+            minute_pruned = self._meta("minute_pruned_before") or 0
+            # Raw is complete from the first whole minute whose held values
+            # can still be traced back, minutes from the first whole hour.
+            raw_from = -(-(raw_pruned + GAP_SECONDS) // 60) * 60 if raw_pruned else 0
+            minute_from = min(-(-minute_pruned // 3600) * 3600, raw_from)
+
+            def buckets(table: str, length: int, lower: int, upper: int) -> float:
+                if upper <= lower:
+                    return 0.0
                 row = self._db.execute(
-                    f"SELECT COALESCE(SUM(integral), 0) AS total FROM {table}"
-                    " WHERE device_id = ? AND metric_id = ? AND bucket >= ? AND bucket < ?",
-                    (device_id, metric_id, lower, upper),
+                    "SELECT COALESCE(SUM(integral * (MIN(bucket + :length, :upper)"
+                    "                                - MAX(bucket, :lower)) / :length), 0) AS total"
+                    f" FROM {table} WHERE device_id = :device AND metric_id = :metric"
+                    " AND bucket > :lower - :length AND bucket < :upper",
+                    {
+                        "length": length,
+                        "lower": lower,
+                        "upper": upper,
+                        "device": device_id,
+                        "metric": metric_id,
+                    },
+                ).fetchone()
+                return float(row["total"])
+
+            total = buckets("rollup_1h", 3600, begin, min(stop, minute_from))
+            total += buckets("rollup_1m", 60, max(begin, minute_from), min(stop, raw_from))
+            lower = max(begin, raw_from)
+            if stop > lower:
+                row = self._db.execute(
+                    "SELECT COALESCE(SUM(value * MAX(0, MIN(ts + hold, :upper)"
+                    "                                - MAX(ts, :lower))), 0) / 3600.0 AS total"
+                    " FROM (SELECT ts, value,"
+                    "              MIN(COALESCE(LEAD(ts) OVER (ORDER BY ts) - ts, :gap),"
+                    "                  :gap) AS hold"
+                    "       FROM samples_raw"
+                    "       WHERE device_id = :device AND metric_id = :metric"
+                    "       AND ts >= :lower - :gap AND ts < :upper)",
+                    {
+                        "gap": GAP_SECONDS,
+                        "device": device_id,
+                        "metric": metric_id,
+                        "lower": lower,
+                        "upper": stop,
+                    },
                 ).fetchone()
                 total += row["total"]
-            row = self._db.execute(
-                "SELECT COALESCE(SUM(value * MIN(dt, :gap)), 0) / 3600.0 AS total"
-                " FROM (SELECT ts, value, COALESCE(LEAD(ts) OVER (ORDER BY ts) - ts, 0) AS dt"
-                "       FROM samples_raw"
-                "       WHERE device_id = :device AND metric_id = :metric AND ts >= :start)"
-                " WHERE ts < :stop",
-                {
-                    "gap": GAP_SECONDS,
-                    "device": device_id,
-                    "metric": metric_id,
-                    "start": max(begin, minute_until),
-                    "stop": stop,
-                },
-            ).fetchone()
-            return float(total + row["total"])
+            return float(total)
 
     def row_counts(self) -> dict[str, int]:
         with self._lock:

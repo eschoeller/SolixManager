@@ -35,6 +35,12 @@ _BASE_PROPERTIES = {
     name for name, member in inspect.getmembers(SolixBLEDevice) if isinstance(member, property)
 }
 
+#: Longest a first connection, including key negotiation, may take.
+CONNECT_TIMEOUT = 150
+
+#: How often to look for telemetry packets that changed nothing.
+POLL_SECONDS = 5
+
 #: The Anker company ID is the Bluetooth test ID, so the name must agree too.
 _NAME = re.compile(r"anker|solix|^A[0-9A-Z]{4}_[0-9A-F]{4}$", re.IGNORECASE)
 
@@ -80,20 +86,29 @@ class BleDevice(ManagedDevice):
         self.address = ble_device.address
         self._device = device_class(ble_device, advertisement)
         self._device.add_callback(self._changed)
+        self._connecting = True
+        self._published: datetime | None = None
+        self._poller: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
         self._set_state(DeviceState.CONNECTING)
         try:
-            connected = await self._device.connect()
+            connected = await asyncio.wait_for(self._device.connect(), CONNECT_TIMEOUT)
         except Exception:
             _LOGGER.exception("Connecting to %s failed", self.name)
             connected = False
         if not connected:
             await self.stop()
             return
+        self._connecting = False
         self._changed()
+        self._poller = asyncio.create_task(self._poll())
 
     async def stop(self) -> None:
+        self._connecting = False
+        if self._poller is not None:
+            self._poller.cancel()
+            self._poller = None
         try:
             await self._device.disconnect()
         except Exception:
@@ -102,14 +117,35 @@ class BleDevice(ManagedDevice):
 
     def _changed(self) -> None:
         if not self._device.negotiated:
-            if self.state is DeviceState.CONNECTED:
+            # While the first connection is still being set up, SolixBLE may
+            # report intermediate states; after that, no session means offline.
+            if not self._connecting:
                 self._set_state(DeviceState.OFFLINE)
             return
         self._set_state(DeviceState.CONNECTED)
-        if self._device.available:
-            self.telemetry = read_properties(self._device)
-            self.last_update = time.time()
-            self._notify("telemetry")
+        self._publish()
+
+    def _publish(self) -> None:
+        """Publish telemetry if a packet has arrived since the last one published."""
+        received = self._device.last_update
+        if not self._device.available or received is None or received == self._published:
+            return
+        self._published = received
+        self.telemetry = read_properties(self._device)
+        self.last_update = received.timestamp()
+        self._notify("telemetry")
+
+    async def _poll(self) -> None:
+        # SolixBLE only calls back when a value changes. A steady load sends
+        # identical packets, which must still be recorded or the history would
+        # show a gap and the energy would be undercounted.
+        while True:
+            await asyncio.sleep(POLL_SECONDS)
+            try:
+                if self._device.negotiated:
+                    self._publish()
+            except Exception:
+                _LOGGER.exception("Reading telemetry from %s failed", self.name)
 
     async def control(self, name: str, option: str) -> None:
         spec = self.control_spec(name, option)
@@ -147,6 +183,7 @@ class BleSupervisor:
         self._attempted: dict[str, float] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._unsupported: set[str] = set()
+        self._busy: set[str] = set()
 
     async def start(self) -> None:
         self._scanner = BleakScanner(detection_callback=self._detected)
@@ -168,6 +205,8 @@ class BleSupervisor:
         address = ble_device.address
         current = self._devices.get(address)
         now = time.monotonic()
+        if address in self._busy:
+            return
         if current is not None and current.state is not DeviceState.OFFLINE:
             return
         if now - self._attempted.get(address, -self._retry_after) < self._retry_after:
@@ -181,6 +220,7 @@ class BleSupervisor:
         if device_class is Generic:
             _LOGGER.info("%s has no dedicated SolixBLE class; reading it as Generic", name)
         self._attempted[address] = now
+        self._busy.add(address)
         task = asyncio.create_task(self._connect(ble_device, advertisement, device_class, current))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -192,9 +232,14 @@ class BleSupervisor:
         device_class: type[Any],
         previous: BleDevice | None,
     ) -> None:
-        if previous is not None:
-            await self._manager.remove(previous)
-        device = BleDevice(ble_device, advertisement, device_class)
-        self._devices[ble_device.address] = device
-        _LOGGER.info("Found %s (%s), connecting", device.name, device.model)
-        await self._manager.add(device)
+        # The address stays reserved until this attempt has finished either
+        # way, so a slow teardown cannot overlap with another attempt.
+        try:
+            if previous is not None:
+                await self._manager.remove(previous)
+            device = BleDevice(ble_device, advertisement, device_class)
+            self._devices[ble_device.address] = device
+            _LOGGER.info("Found %s (%s), connecting", device.name, device.model)
+            await self._manager.add(device)
+        finally:
+            self._busy.discard(ble_device.address)

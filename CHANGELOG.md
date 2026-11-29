@@ -33,3 +33,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Runtime estimates use the model's nominal capacity (192 Wh for the C200 DC)
   rather than the device's own capacity reading, whose unit is not established.
+- A failed write no longer leaves the store unable to accept later writes, and
+  readings that are not finite numbers are dropped instead of failing the update.
+- Telemetry packets that change nothing are still recorded, so a steady load
+  no longer looks like a gap and its energy is no longer undercounted.
+- Energy totals are correct for periods that start or end inside a stored
+  bucket, and a held reading is split across the minutes it spans.
+- A device whose link drops during connection setup no longer stays shown as
+  connecting, connection attempts to one device no longer overlap, and a
+  connection attempt that never finishes is abandoned.
+- Web interface: a setting can no longer be sent to a device other than the
+  one shown after switching quickly; state is refreshed whenever the live
+  stream reconnects; changing the period quickly no longer duplicates charts.
+- systemd unit paths containing `%` or `$` are escaped.
+- Non-finite numbers and out-of-range limits are refused consistently by the
+  API and MCP tools; a non-ASCII token is refused instead of causing an error.
