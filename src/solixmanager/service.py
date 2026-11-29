@@ -140,7 +140,7 @@ class LocalService:
             "locked": server.network_locked,
             "token_required": bool(server.token),
             "port": server.port,
-            "addresses": urls(server.port) if server.network_enabled else [],
+            "addresses": urls(server.port, server.mdns_name) if server.network_enabled else [],
         }
 
     async def set_network(

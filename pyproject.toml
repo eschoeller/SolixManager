@@ -30,6 +30,7 @@ dependencies = [
     "uvicorn>=0.30",
     "prometheus-client>=0.20",
     "mcp>=2.0",
+    "zeroconf>=0.130",
 ]
 
 [project.optional-dependencies]

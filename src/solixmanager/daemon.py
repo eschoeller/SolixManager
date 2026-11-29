@@ -121,6 +121,7 @@ async def run(config: Config) -> None:
     import uvicorn
 
     from .api import create_app
+    from .discovery import Advertiser
 
     daemon = Daemon(config)
     await daemon.start()
@@ -145,12 +146,22 @@ async def run(config: Config) -> None:
                     "Other computers on the network can view this daemon%s",
                     " and change device settings" if config.server.remote_control else "",
                 )
+            advertiser = Advertiser(config.server)
+            announcing: asyncio.Task[bool] | None = None
+            if config.server.network_enabled and config.server.mdns:
+                # In the background: claiming a name takes a couple of seconds.
+                announcing = asyncio.create_task(advertiser.start())
             serving = asyncio.create_task(server.serve())
             rebind = asyncio.create_task(daemon.rebind.wait())
             try:
                 await asyncio.wait({serving, rebind}, return_when=asyncio.FIRST_COMPLETED)
             finally:
                 rebind.cancel()
+                if announcing is not None:
+                    announcing.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await announcing
+                await advertiser.stop()
             if serving.done():
                 serving.result()
                 return

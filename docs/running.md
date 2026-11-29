@@ -70,6 +70,15 @@ To allow that, choose "View and change settings" on the System page or run
 `solixmanager network on --allow-control`. Only the computer running
 SolixManager can change these choices.
 
+While network access is on, the daemon announces itself on the network
+(mDNS, also called Bonjour), so tools that browse for local services can find
+it as "SolixManager on mycomputer". The address is this computer's own name,
+`mycomputer.local`. For a fixed, easy name, set `mdns_name = "solixmanager"`
+under `[server]`; the daemon then also answers to `solixmanager.local`. Do
+that on one computer only, since two cannot share a name. Resolving `.local`
+names is built into macOS, Windows and most Linux desktops; where it is not,
+use the numeric address. Set `mdns = false` to stay quiet.
+
 What to expect, and what not to:
 
 - No password is needed. Anyone on the network can see battery level and
@@ -120,6 +129,8 @@ port = 8377
 network = false        # true lets other computers on the local network view it
 remote_control = false # true lets them change device settings too
 # token = "..."        # optional: every client must then send it
+# mdns = true          # announce it on the network while network access is on
+# mdns_name = "solixmanager"  # also answer to solixmanager.local (one computer only)
 # allowed_hosts = []   # extra names it is reached by, e.g. behind a reverse proxy
 # host = "192.168.1.20"  # listen on one address only, instead of 'network'
 

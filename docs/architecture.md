@@ -80,5 +80,7 @@ integrated from power. Users who already run a time-series system can scrape
   Remote callers can read but not change device settings unless
   `remote_control` is on, and can never change network settings. The check
   sits in the service layer, so it covers the REST API and MCP alike.
+- While network access is on, the daemon announces `_solixmanager._tcp` and
+  `_http._tcp` by mDNS on the interface that faces the local network.
 - There is no encryption and, by default, no password. A token is optional.
   The design assumes a trusted local network.
