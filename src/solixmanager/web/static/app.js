@@ -274,6 +274,85 @@ function align(seriesByKey, keys) {
   return [xs, ...columns];
 }
 
+// A box that follows the pointer over a graph and lists every line's value
+// at that moment. uPlot has no tooltip of its own; this hangs one on its hooks.
+function tooltipPlugin(unit) {
+  let tip;
+  let inside = false;
+  const format = (value) =>
+    value === null || value === undefined ? "–" : `${Math.round(value * 10) / 10}${unit ? ` ${unit}` : ""}`;
+
+  function update(u) {
+    const { left, top, idx } = u.cursor;
+    // The crosshair is shared between graphs; the box shows only on the one under the pointer.
+    if (!inside || idx === null || idx === undefined || left < 0) {
+      tip.hidden = true;
+      return;
+    }
+    const when = new Date(u.data[0][idx] * 1000).toLocaleString([], {
+      month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+    });
+    const rows = [];
+    u.series.forEach((series, position) => {
+      if (position === 0 || !series.show) return;
+      const swatch = el("span", { class: "swatch" });
+      swatch.style.background = series._stroke || series.stroke;
+      rows.push(el("div", { class: "row" }, swatch, el("span", { class: "name" }, series.label),
+        el("span", { class: "number" }, format(u.data[position][idx]))));
+    });
+    tip.replaceChildren(el("div", { class: "when" }, when), ...rows);
+    tip.hidden = false;
+    // Keep the box inside the plot: flip to the pointer's other side past the middle.
+    const gap = 14;
+    const width = tip.offsetWidth;
+    const height = tip.offsetHeight;
+    const x = left > u.over.clientWidth / 2 ? left - gap - width : left + gap;
+    const y = Math.max(0, Math.min(top - height / 2, u.over.clientHeight - height));
+    tip.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }
+
+  return {
+    hooks: {
+      init: (u) => {
+        tip = el("div", { class: "chart-tip", hidden: "" });
+        u.over.append(tip);
+        u.over.addEventListener("mouseenter", () => { inside = true; });
+        u.over.addEventListener("mouseleave", () => { inside = false; tip.hidden = true; });
+      },
+      setCursor: update,
+    },
+  };
+}
+
+// The table under a graph: each line's lowest, highest, average and latest
+// value over the period shown. Clicking a row hides or shows its line.
+function statsTable(chart, metrics, series, unit) {
+  const format = (value) =>
+    value === null ? "–" : `${Math.round(value * 10) / 10}${unit ? ` ${unit}` : ""}`;
+  const rows = metrics.map((metric, position) => {
+    // Each point is [time, average, minimum, maximum] for its bucket.
+    const points = (series[metric.key] || []).filter((point) => point[1] !== null);
+    const lowest = points.length ? Math.min(...points.map((point) => point[2])) : null;
+    const highest = points.length ? Math.max(...points.map((point) => point[3])) : null;
+    const average = points.length ? points.reduce((sum, point) => sum + point[1], 0) / points.length : null;
+    const last = points.length ? points[points.length - 1][1] : null;
+    const swatch = el("span", { class: "swatch" });
+    swatch.style.background = PALETTE[position % PALETTE.length];
+    const row = el("tr", { title: "Click to hide or show this line" },
+      el("th", { scope: "row" }, swatch, metric.label),
+      ...[lowest, highest, average, last].map((value) => el("td", { class: "number" }, format(value))));
+    row.addEventListener("click", () => {
+      const shown = !chart.series[position + 1].show;
+      chart.setSeries(position + 1, { show: shown });
+      row.classList.toggle("off", !shown);
+    });
+    return row;
+  });
+  return el("table", { class: "chart-stats" },
+    el("thead", {}, el("tr", {}, el("th", {}, ""), ...["Min", "Max", "Average", "Last"].map((name) => el("th", { class: "number" }, name)))),
+    el("tbody", {}, ...rows));
+}
+
 let historyRender = 0;
 
 async function renderHistory() {
@@ -322,6 +401,13 @@ async function renderHistory() {
     const options = {
       width: Math.max(300, holder.clientWidth),
       height: 220,
+      // One time marker across every graph, so a moment can be read down the
+      // page. There is no horizontal line: a height means nothing on another
+      // graph's scale, and the box beside the pointer gives the values.
+      cursor: { y: false, sync: { key: "history", scales: ["x", null] } },
+      plugins: [tooltipPlugin(group.unit)],
+      // Values at the pointer are in the box beside it; the table below has the period's figures.
+      legend: { show: false },
       scales: { x: { time: true, range: [history.start, history.end] } },
       axes: [axis, { ...axis, size: 50 }],
       series: [
@@ -331,11 +417,12 @@ async function renderHistory() {
           stroke: PALETTE[position % PALETTE.length],
           width: 1.5,
           spanGaps: false,
-          value: (self, value) => (value === null || value === undefined ? "–" : `${Math.round(value * 10) / 10} ${group.unit}`),
         })),
       ],
     };
-    state.charts.push(new uPlot(options, data, holder));
+    const chart = new uPlot(options, data, holder);
+    state.charts.push(chart);
+    box.append(statsTable(chart, group.metrics, history.series, group.unit));
   }
 }
 

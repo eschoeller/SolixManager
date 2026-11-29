@@ -153,3 +153,25 @@ td.number { font-variant-numeric: tabular-nums; }
 .legend .key:first-child { margin-left: 0; }
 .legend .key.input { color: var(--good); }
 .legend .key.output { color: var(--accent); }
+
+.chart-tip {
+  position: absolute; top: 0; left: 0; z-index: 10; pointer-events: none;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: 6px; padding: 0.4rem 0.6rem; font-size: 0.8rem; white-space: nowrap;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+}
+.chart-tip .when { color: var(--muted); margin-bottom: 0.25rem; }
+.chart-tip .row { display: flex; align-items: center; gap: 0.45rem; }
+.chart-tip .swatch { width: 0.7em; height: 0.7em; border-radius: 2px; flex: none; }
+.chart-tip .name { flex: 1; }
+.chart-tip .number { font-variant-numeric: tabular-nums; font-weight: 600; margin-left: 0.8rem; }
+
+table.chart-stats { border: 0; border-radius: 0; margin-top: 0.4rem; font-size: 0.82rem; }
+table.chart-stats th, table.chart-stats td { padding: 0.2rem 0.6rem; border-top: 0; }
+table.chart-stats thead th { text-align: right; }
+table.chart-stats tbody th { width: auto; color: var(--text); }
+table.chart-stats tbody tr { cursor: pointer; }
+table.chart-stats tbody tr:hover { background: var(--bg); }
+table.chart-stats tbody tr.off { opacity: 0.4; }
+table.chart-stats .number { text-align: right; font-variant-numeric: tabular-nums; }
+table.chart-stats .swatch { display: inline-block; width: 0.9em; height: 0.25em; border-radius: 2px; margin-right: 0.5em; vertical-align: middle; }
