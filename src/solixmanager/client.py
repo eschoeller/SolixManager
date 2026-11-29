@@ -57,6 +57,16 @@ class Client:
                 f"Cannot reach the daemon at {self.base_url}. Is 'solixmanager run' running?"
             ) from error
 
+    def pending(self) -> list[dict[str, Any]]:
+        """Power stations waiting to connect; none if the daemon predates that list."""
+        try:
+            result: list[dict[str, Any]] = self.request("GET", "/api/v1/pending")
+        except DaemonError as error:
+            if error.status == 404:
+                return []
+            raise
+        return result
+
     def get(self, path: str) -> Any:
         return self.request("GET", path)
 

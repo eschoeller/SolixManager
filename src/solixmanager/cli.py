@@ -116,7 +116,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.command == "status":
             print_status(client.get("/api/v1/status"))
         elif args.command == "devices":
-            print_devices(client.get("/api/v1/devices"), client.get("/api/v1/pending"))
+            print_devices(client.get("/api/v1/devices"), client.pending())
         elif args.command == "set":
             path = f"/api/v1/devices/{args.device}/controls/{args.setting}"
             client.post(path, {"value": args.value})

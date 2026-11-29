@@ -40,6 +40,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- MCP tools now refuse an argument they do not have, naming the valid ones.
+  Before, a misspelt argument was dropped and the tool answered with its
+  default, for example a 24-hour summary when one hour was asked for.
+- `solixmanager mcp` and `solixmanager devices` work against a daemon from
+  before approval prompts were added, instead of failing with "Not Found".
 - Runtime estimates use the model's nominal capacity (192 Wh for the C200 DC)
   rather than the device's own capacity reading, whose unit is not established.
 - A failed write no longer leaves the store unable to accept later writes, and

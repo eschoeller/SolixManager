@@ -39,8 +39,30 @@ async def _relay(call: Awaitable[_T]) -> _T:
         raise ToolError(error.message) from error
 
 
+class _StrictServer(MCPServer):
+    """Refuses arguments a tool does not have.
+
+    Left alone, a misspelt argument is dropped and the tool answers with its
+    default, such as a different period from the one the agent asked about.
+    """
+
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], *args: Any, **kwargs: Any
+    ) -> Any:
+        for tool in await self.list_tools():
+            if tool.name == name:
+                known = sorted(tool.input_schema.get("properties", {}))
+                unknown = sorted(set(arguments) - set(known))
+                if unknown:
+                    raise ToolError(
+                        f"{name} has no argument {', '.join(repr(key) for key in unknown)}. "
+                        f"Its arguments are: {', '.join(known) or 'none'}."
+                    )
+        return await super().call_tool(name, arguments, *args, **kwargs)
+
+
 def build_server(service: Service, allow_control: bool = False) -> MCPServer:
-    server = MCPServer(name="solixmanager", instructions=INSTRUCTIONS, version=__version__)
+    server = _StrictServer(name="solixmanager", instructions=INSTRUCTIONS, version=__version__)
 
     @server.tool()
     async def list_devices() -> dict[str, Any]:

@@ -271,8 +271,10 @@ class RemoteService:
         return result
 
     async def pending(self) -> list[dict[str, Any]]:
-        result: list[dict[str, Any]] = await self._call("GET", "/api/v1/pending")
-        return result
+        try:
+            return await asyncio.to_thread(self._client.pending)
+        except DaemonError as error:
+            raise ServiceError(error.status, str(error)) from error
 
     async def retry_pending(self) -> dict[str, Any]:
         result: dict[str, Any] = await self._call("POST", "/api/v1/pending/retry", {})

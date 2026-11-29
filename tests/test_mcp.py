@@ -15,7 +15,7 @@ from mcp.types import TextContent
 
 from solixmanager import insights
 from solixmanager.api import create_app
-from solixmanager.client import Client
+from solixmanager.client import Client, DaemonError
 from solixmanager.config import Config
 from solixmanager.daemon import Daemon
 from solixmanager.devices import DeviceState
@@ -241,3 +241,32 @@ async def test_stdio_bridge_relays_to_the_daemon(served: Config, tmp_path: Path)
     async with McpClient(parameters) as client:
         devices = payload(await client.call_tool("list_devices", {}))["devices"]
         assert devices[0]["id"] == "c200dc"
+
+
+async def test_misspelt_arguments_are_refused_not_ignored(daemon: Daemon) -> None:
+    async with McpClient(build_server(LocalService(daemon))) as client:
+        wrong = await client.call_tool("get_summary", {"device": "c200dc", "range": "1h"})
+        assert wrong.is_error
+        assert "no argument 'range'" in text(wrong) and "device, period" in text(wrong)
+        wrong = await client.call_tool("list_devices", {"verbose": True})
+        assert wrong.is_error and "Its arguments are: none" in text(wrong)
+        right = payload(await client.call_tool("get_summary", {"device": "c200dc", "period": "1h"}))
+        assert right["end"] - right["start"] == 3600
+
+
+async def test_bridge_works_with_a_daemon_that_has_no_pending_list(
+    served: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = Client(served)
+    request = client.request
+
+    def older_daemon(method: str, path: str, body: Any = None) -> Any:
+        if path == "/api/v1/pending":
+            raise DaemonError(404, "Not Found")
+        return request(method, path, body)
+
+    monkeypatch.setattr(client, "request", older_daemon)
+    assert client.pending() == []
+    async with McpClient(build_server(RemoteService(client))) as mcp_client:
+        listing = payload(await mcp_client.call_tool("list_devices", {}))
+    assert listing["devices"][0]["id"] == "c200dc" and listing["pending"] == []
