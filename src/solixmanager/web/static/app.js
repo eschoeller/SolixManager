@@ -279,6 +279,7 @@ function align(seriesByKey, keys) {
 function tooltipPlugin(unit) {
   let tip;
   let inside = false;
+  let measured = null;
   const format = (value) =>
     value === null || value === undefined ? "–" : `${Math.round(value * 10) / 10}${unit ? ` ${unit}` : ""}`;
 
@@ -288,6 +289,16 @@ function tooltipPlugin(unit) {
     if (!inside || idx === null || idx === undefined || left < 0) {
       tip.hidden = true;
       return;
+    }
+    if (measured !== u.data) {
+      // Size the value column for the longest value on this graph, once, so
+      // the box keeps one width as the pointer moves instead of jumping.
+      measured = u.data;
+      let longest = 1;
+      for (const column of u.data.slice(1)) {
+        for (const value of column) longest = Math.max(longest, format(value).length);
+      }
+      tip.style.setProperty("--value-width", `${longest}ch`);
     }
     const when = new Date(u.data[0][idx] * 1000).toLocaleString([], {
       month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",

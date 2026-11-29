@@ -53,6 +53,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The box beside the pointer on a graph keeps one width as the pointer
+  moves, instead of resizing with the number of digits.
 - The time-remaining tile no longer flips between one line and two as the
   minutes change; values never wrap, and units are set small.
 - The dashboard's script and styles are checked for changes on each load, so
