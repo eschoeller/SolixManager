@@ -39,6 +39,8 @@ def build_parser() -> argparse.ArgumentParser:
     commands.add_parser(
         "mcp", help="serve MCP on standard input and output, relaying to the running daemon"
     )
+    service = commands.add_parser("service", help="run the daemon in the background at login")
+    service.add_argument("action", choices=["install", "uninstall", "status"])
     commands.add_parser("status", help="show the state of the running daemon")
     commands.add_parser("devices", help="list devices known to the running daemon")
     setting = commands.add_parser("set", help="change a device setting")
@@ -84,6 +86,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         config = apply_run_arguments(config, args)
         setup_logging(config)
         asyncio.run(run(config))
+        return 0
+
+    if args.command == "service":
+        from .autostart import Autostart, AutostartError
+
+        try:
+            autostart = Autostart(config.log_directory)
+            if args.action == "install":
+                print("\n".join(autostart.install(args.config)))
+            elif args.action == "uninstall":
+                print("\n".join(autostart.uninstall()))
+            else:
+                print(f"Background service: {autostart.status()}")
+        except AutostartError as error:
+            print(f"solixmanager: {error}", file=sys.stderr)
+            return 1
         return 0
 
     client = Client(config)

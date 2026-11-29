@@ -35,3 +35,13 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[dev]"
       - run: pytest --cov=solixmanager
+
+  menubar:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: apps/macos/SolixBar
+    steps:
+      - uses: actions/checkout@v4
+      - run: swift build
+      - run: swift test
