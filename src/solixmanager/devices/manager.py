@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 from ..events import EventBus
 from ..models import Value, descriptor_for, metric_spec
+from ..ports import ports
 from ..store import DeviceRecord, Store
 from .base import ControlError, DeviceState, ManagedDevice
 
@@ -176,7 +177,13 @@ class DeviceManager:
         record.last_update = int(ts)
         _LOGGER.debug("Telemetry from %s: %s", device.slug, telemetry)
         self.bus.publish(
-            {"type": "telemetry", "device": device.slug, "ts": ts, "telemetry": dict(telemetry)}
+            {
+                "type": "telemetry",
+                "device": device.slug,
+                "ts": ts,
+                "telemetry": dict(telemetry),
+                "ports": ports(telemetry),
+            }
         )
 
 

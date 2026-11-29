@@ -26,6 +26,15 @@
     </nav>
   </header>
 
+  <!-- Port outlines, one per kind of socket; drawn in the colour of the port's state. -->
+  <template id="port-icons">
+    <svg data-kind="usb_c" viewBox="0 0 40 24" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="6" width="34" height="12" rx="6"/><rect x="10" y="10.5" width="20" height="3" rx="1.5"/></svg>
+    <svg data-kind="usb_a" viewBox="0 0 40 24" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="5" y="4" width="30" height="16" rx="2"/><rect x="9" y="8" width="22" height="4" fill="currentColor"/></svg>
+    <svg data-kind="ac" viewBox="0 0 40 24" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="1.5" width="22" height="21" rx="5"/><path d="M16 7v5M24 7v5"/><circle cx="20" cy="16.5" r="1.6"/></svg>
+    <svg data-kind="dc" viewBox="0 0 40 24" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="20" cy="12" r="10"/><circle cx="20" cy="12" r="3.2"/></svg>
+    <svg data-kind="solar" viewBox="0 0 40 24" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="5" y="5" width="30" height="14" rx="5"/><circle cx="14" cy="12" r="3"/><circle cx="26" cy="12" r="3"/></svg>
+    <svg data-kind="other" viewBox="0 0 40 24" width="40" height="24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="20" cy="12" r="9"/><circle cx="20" cy="12" r="1.5" fill="currentColor"/></svg>
+  </template>
   <main>
     <p id="notice" class="notice" hidden></p>
     <div id="attention" hidden></div>
@@ -39,6 +48,14 @@
 
     <section id="overview" data-panel>
       <div id="tiles" class="tiles"></div>
+      <div id="ports-section" hidden>
+        <h2>Ports</h2>
+        <div id="ports" class="ports"></div>
+        <p class="muted legend">
+          <span class="key input"></span> Input
+          <span class="key output"></span> Output
+        </p>
+      </div>
       <h2>All readings</h2>
       <table id="readings"><tbody></tbody></table>
     </section>

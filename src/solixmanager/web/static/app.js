@@ -66,8 +66,10 @@ function formatDuration(hours) {
   if (minutes < 60) return `${minutes} min`;
   const days = Math.floor(minutes / 1440);
   const rest = minutes - days * 1440;
-  const text = `${Math.floor(rest / 60)} h ${rest % 60} min`;
-  return days ? `${days} d ${text}` : text;
+  const hoursLeft = Math.floor(rest / 60);
+  // Past a day, minutes are noise.
+  if (days) return `${days} ${days === 1 ? "day" : "days"} ${hoursLeft} h`;
+  return `${hoursLeft} h ${rest % 60} min`;
 }
 
 function formatAgo(timestamp) {
@@ -146,6 +148,31 @@ function tile(label, value, unit, note, extra) {
   return node;
 }
 
+const PORT_STATES = { input: "Input", output: "Output", active: "In use", idle: "Not in use" };
+
+// The drawings live in index.html, one per kind of socket.
+function portIcon(kind) {
+  const icons = $("#port-icons").content;
+  const drawing = icons.querySelector(`[data-kind="${kind}"]`) || icons.querySelector('[data-kind="other"]');
+  return el("div", { class: "icon" }, drawing.cloneNode(true));
+}
+
+function renderPorts(ports) {
+  $("#ports-section").hidden = ports.length === 0;
+  $("#ports").replaceChildren(
+    ...ports.map((port) => {
+      const idle = port.direction === "idle";
+      const value = el("div", { class: "value" }, idle || port.power === null ? "--" : Math.round(port.power));
+      if (!idle && port.power !== null) value.append(" ", el("small", {}, "W"));
+      return el("div", { class: `port ${port.direction}`, title: PORT_STATES[port.direction] || "" },
+        portIcon(port.kind),
+        el("div", { class: "label" }, port.label),
+        value,
+        el("div", { class: "note" }, idle ? "" : PORT_STATES[port.direction] || ""));
+    }),
+  );
+}
+
 function renderOverview() {
   const device = currentDevice();
   if (!device || !state.detail) return;
@@ -162,9 +189,9 @@ function renderOverview() {
   }
   if (has("power_in")) {
     const solar = has("solar_power_in") && t.solar_power_in > 0 ? `${t.solar_power_in} W from solar` : "";
-    tiles.push(tile("Power in", t.power_in, "W", solar));
+    tiles.push(tile("Total input", t.power_in, "W", solar));
   }
-  if (has("power_out")) tiles.push(tile("Power out", t.power_out, "W"));
+  if (has("power_out")) tiles.push(tile("Total output", t.power_out, "W"));
   if (has("time_remaining")) {
     const charging = t.charging_status === "CHARGING";
     const label = charging ? "Time until full" : "Time remaining";
@@ -176,6 +203,7 @@ function renderOverview() {
   }
   if (has("battery_health")) tiles.push(tile("Battery health", t.battery_health, "%"));
   $("#tiles").replaceChildren(...tiles);
+  renderPorts(device.ports || []);
 
   const rows = [];
   for (const key of Object.keys(t)) {
@@ -516,6 +544,7 @@ function connectStream() {
       return;
     }
     device.telemetry = event.telemetry;
+    device.ports = event.ports || device.ports;
     device.last_update = event.ts;
     if (state.detail && state.detail.id === event.device) {
       state.detail.telemetry = event.telemetry;

@@ -18,6 +18,14 @@ documentation generated from the code is served at `/docs`.
 | GET | `/api/v1/stream` | Live updates as Server-Sent Events |
 | GET | `/metrics` | Prometheus exposition of current telemetry |
 
+Each device carries a `ports` list describing its physical ports, in display
+order: `id`, `kind` (`usb_c`, `usb_a`, `ac`, `dc` or `solar`), `label`,
+`power` in watts, and `direction` (`input`, `output`, `idle`, or `active` when
+power flows but the device does not say which way). The list is worked out
+from the names of the device's readings, so it needs no table per model; a
+device with no port readings has an empty list. Live `telemetry` events on the
+stream carry the same list.
+
 ## Periods
 
 `history` and `summary` take either `range` (for example `30m`, `6h`, `7d`)

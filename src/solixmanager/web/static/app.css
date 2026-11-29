@@ -127,3 +127,26 @@ td.number { font-variant-numeric: tabular-nums; }
 .attention strong { display: block; }
 .attention .text { flex: 1 1 20rem; }
 .badge.awaiting_confirmation { color: var(--warn); border-color: var(--warn); }
+
+.ports { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.8rem; }
+.port {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 0.8rem 0.6rem; text-align: center; color: var(--muted);
+}
+.port .icon { height: 24px; opacity: 0.7; }
+.port .label { font-size: 0.85rem; margin-top: 0.3rem; }
+.port .value { font-size: 1.3rem; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text, inherit); }
+.port .value small { font-size: 0.85rem; font-weight: 400; color: var(--muted); }
+.port .note { font-size: 0.8rem; min-height: 1.2em; }
+.port.input .icon, .port.output .icon, .port.active .icon { opacity: 1; }
+.port.input { border-color: var(--good); }
+.port.input .icon, .port.input .note { color: var(--good); }
+.port.output, .port.active { border-color: var(--accent); }
+.port.output .icon, .port.output .note, .port.active .icon, .port.active .note { color: var(--accent); }
+.port.idle .value { color: var(--muted); font-weight: 400; }
+.stale .port .value { color: var(--muted); }
+.legend { margin-top: 0.5rem; }
+.legend .key { display: inline-block; width: 1.4em; height: 0.6em; border-radius: 0.3em; border: 2px solid; margin: 0 0.3em 0 0.8em; vertical-align: middle; }
+.legend .key:first-child { margin-left: 0; }
+.legend .key.input { color: var(--good); }
+.legend .key.output { color: var(--accent); }
