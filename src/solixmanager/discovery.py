@@ -23,15 +23,20 @@ _LOGGER = logging.getLogger(__name__)
 
 SERVICE_TYPES = ("_solixmanager._tcp.local.", "_http._tcp.local.")
 
+#: Longest name DNS allows for one label.
+MAX_LABEL_BYTES = 63
+
 
 def announcements(server: ServerConfig, hostname: str, address: str) -> list[dict[str, Any]]:
     """What to announce: one entry per service type, as ServiceInfo arguments."""
     host = hostname.split(".")[0]
     name = (server.mdns_name or host).lower()
+    # A service name may be 63 bytes at most; some computers have long names.
+    label = f"SolixManager on {host}".encode()[:MAX_LABEL_BYTES].decode(errors="ignore").rstrip()
     return [
         {
             "type_": service_type,
-            "name": f"SolixManager on {host}.{service_type}",
+            "name": f"{label}.{service_type}",
             "port": server.port,
             "addresses": [socket.inet_aton(address)],
             # With mdns_name set this also makes "<mdns_name>.local" resolve here.

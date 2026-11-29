@@ -8,6 +8,7 @@ import types
 from typing import Any, ClassVar
 
 import pytest
+from zeroconf import ServiceInfo
 
 from solixmanager import discovery
 from solixmanager.config import ConfigError, ServerConfig, parse_config
@@ -22,6 +23,14 @@ def test_announced_under_this_computers_own_name() -> None:
     assert web["server"] == "thisbox.local." and web["port"] == 8377
     assert web["addresses"] == [socket.inet_aton("192.168.1.20")]
     assert web["properties"]["mcp"] == "/mcp"
+
+
+def test_a_long_computer_name_still_makes_a_valid_service_name() -> None:
+    long_name = "build-host-" + "a1b2c3d4-" * 8 + "end"
+    (first, _) = announcements(ServerConfig(), long_name, "192.168.1.20")
+    label = first["name"].removesuffix("._solixmanager._tcp.local.")
+    assert label.startswith("SolixManager on build-host-") and len(label.encode()) <= 63
+    ServiceInfo(**first)  # the library accepts it
 
 
 def test_a_fixed_name_is_opt_in() -> None:
@@ -65,6 +74,7 @@ def fake_zeroconf(monkeypatch: pytest.MonkeyPatch) -> type[FakeZeroconf]:
     module.AsyncZeroconf = FakeZeroconf  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "zeroconf.asyncio", module)
     monkeypatch.setattr(discovery, "primary_address", lambda: "192.168.1.20")
+    monkeypatch.setattr(discovery.socket, "gethostname", lambda: "thisbox")
     return FakeZeroconf
 
 
