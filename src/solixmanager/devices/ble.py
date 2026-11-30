@@ -57,6 +57,11 @@ MAX_RETRY_SECONDS = 900
 #: How often to look for telemetry packets that changed nothing.
 POLL_SECONDS = 5
 
+#: A connected power station reports every few seconds. After this long with
+#: nothing new its readings are shown as stale. Bluetooth itself can take
+#: minutes to notice that a device has gone out of range.
+STALE_SECONDS = 30
+
 #: The Anker company ID is the Bluetooth test ID, so the name must agree too.
 _NAME = re.compile(r"anker|solix|^A[0-9A-Z]{4}_[0-9A-F]{4}$", re.IGNORECASE)
 
@@ -111,6 +116,7 @@ class BleDevice(ManagedDevice):
         #: The power station asked for a button press during this attempt.
         self.awaited_confirmation = False
         self._published: datetime | None = None
+        self._heard = time.monotonic()
         self._poller: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
@@ -127,6 +133,7 @@ class BleDevice(ManagedDevice):
             await self.stop()
             return
         self._connecting = False
+        self._heard = time.monotonic()
         self._changed()
         self._poller = asyncio.create_task(self._poll())
 
@@ -168,7 +175,8 @@ class BleDevice(ManagedDevice):
             if not self._connecting:
                 self._set_state(DeviceState.OFFLINE)
             return
-        self._set_state(DeviceState.CONNECTED)
+        if self.state is not DeviceState.STALE:
+            self._set_state(DeviceState.CONNECTED)
         self._publish()
 
     def _publish(self) -> None:
@@ -177,6 +185,10 @@ class BleDevice(ManagedDevice):
         if not self._device.available or received is None or received == self._published:
             return
         self._published = received
+        self._heard = time.monotonic()
+        if self.state is DeviceState.STALE:
+            _LOGGER.info("%s is reporting again", self.name)
+            self._set_state(DeviceState.CONNECTED)
         self.telemetry = read_properties(self._device)
         self.last_update = received.timestamp()
         self._notify("telemetry")
@@ -190,6 +202,14 @@ class BleDevice(ManagedDevice):
             try:
                 if self._device.negotiated:
                     self._publish()
+                    silent = time.monotonic() - self._heard
+                    if self.state is DeviceState.CONNECTED and silent > STALE_SECONDS:
+                        _LOGGER.warning(
+                            "%s has sent nothing for %d s; it may be out of range",
+                            self.name,
+                            silent,
+                        )
+                        self._set_state(DeviceState.STALE)
             except Exception:
                 _LOGGER.exception("Reading telemetry from %s failed", self.name)
 

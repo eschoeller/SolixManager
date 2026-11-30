@@ -74,6 +74,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- A power station that stops reporting, for example because it was carried
+  out of range, is shown as "No recent readings" after 30 seconds. Before, it
+  stayed "connected" with old numbers for about two minutes, until Bluetooth
+  itself gave up.
 - The box beside the pointer on a graph keeps one width as the pointer
   moves, instead of resizing with the number of digits.
 - The time-remaining tile no longer flips between one line and two as the

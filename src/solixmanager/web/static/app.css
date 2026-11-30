@@ -65,6 +65,7 @@ nav button[aria-selected="true"], .segmented button[aria-pressed="true"] {
 }
 .badge.connected { color: var(--good); border-color: var(--good); }
 .badge.connecting { color: var(--warn); border-color: var(--warn); }
+.badge.stale { color: var(--warn); border-color: var(--warn); }
 .badge.offline { color: var(--bad); border-color: var(--bad); }
 .muted { color: var(--muted); font-size: 0.9rem; }
 .notice {
