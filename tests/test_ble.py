@@ -430,3 +430,19 @@ async def test_a_silent_connection_is_shown_as_stale_until_it_reports_again(
     await asyncio.sleep(0.05)
     assert device.state.value == "connected", "back as soon as a reading arrives"
     await manager.stop()
+
+
+async def test_stale_is_noticed_even_after_the_session_is_gone(
+    store: Store, bus: EventBus, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Seen on hardware: a power station switched itself off and stayed "connected"."""
+    monkeypatch.setattr(ble, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(ble, "STALE_SECONDS", 0.08)
+    manager = DeviceManager(store, bus, clock=clock, host="test-host")
+    device = make_device()
+    await manager.add(device)
+    device._device.receive_packet()
+    device._device.negotiated = False  # the library has lost its session, silently
+    await asyncio.sleep(0.2)
+    assert device.state.value == "stale"
+    await manager.stop()
