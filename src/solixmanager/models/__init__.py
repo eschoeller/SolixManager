@@ -34,7 +34,9 @@ class ControlSpec:
     methods: Mapping[str, str] = field(default_factory=dict)
     #: SolixBLE method taking a member of ``enum``, named after the option.
     method: str | None = None
-    enum: str | None = None
+    #: Name of the SolixBLE type holding the options. Several names are tried
+    #: in order, for a type that was renamed between library versions.
+    enum: str | tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)

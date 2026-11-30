@@ -57,7 +57,8 @@ C200DC = ModelDescriptor(
             state_key="display_mode",
             options={"LOW": "LOW", "MEDIUM": "MEDIUM", "HIGH": "HIGH"},
             method="set_display_mode",
-            enum="LightStatus",
+            # Named LightStatus before the library gave brightness its own type.
+            enum=("DisplayBrightness", "LightStatus"),
         ),
         ControlSpec(
             name="display_timeout",
@@ -66,6 +67,31 @@ C200DC = ModelDescriptor(
             options={"S20": 20, "S30": 30, "S60": 60, "S300": 300, "S1800": 1800},
             method="set_display_timeout",
             enum="DisplayTimeout",
+        ),
+        ControlSpec(
+            name="device_timeout",
+            label="Switch off when idle after",
+            state_key="device_timeout",
+            options={
+                "M30": 30,
+                "M60": 60,
+                "M120": 120,
+                "M240": 240,
+                "M360": 360,
+                "M720": 720,
+                "M1440": 1440,
+                "NEVER": 0,
+            },
+            method="set_device_timeout",
+            enum="DeviceTimeout",
+        ),
+        ControlSpec(
+            name="temperature_unit",
+            label="Temperature shown in the Anker app as",
+            state_key="temperature_unit",
+            options={"CELSIUS": "CELSIUS", "FAHRENHEIT": "FAHRENHEIT"},
+            method="set_temperature_unit",
+            enum="TemperatureUnit",
         ),
     ),
 )

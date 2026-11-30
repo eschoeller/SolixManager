@@ -72,7 +72,13 @@ async def test_device_list_and_detail(client: httpx.AsyncClient, device: MockDev
 
     detail = (await client.get("/api/v1/devices/c200dc")).json()
     assert detail["described"] is True
-    assert {c["name"] for c in detail["controls"]} == {"display", "display_mode", "display_timeout"}
+    assert {c["name"] for c in detail["controls"]} == {
+        "display",
+        "display_mode",
+        "display_timeout",
+        "device_timeout",
+        "temperature_unit",
+    }
     units = {m["key"]: m["unit"] for m in detail["metrics"]}
     assert units["power_in"] == "W"
 
