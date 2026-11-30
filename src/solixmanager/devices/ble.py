@@ -202,14 +202,17 @@ class BleDevice(ManagedDevice):
             try:
                 if self._device.negotiated:
                     self._publish()
-                    silent = time.monotonic() - self._heard
-                    if self.state is DeviceState.CONNECTED and silent > STALE_SECONDS:
-                        _LOGGER.warning(
-                            "%s has sent nothing for %d s; it may be out of range",
-                            self.name,
-                            silent,
-                        )
-                        self._set_state(DeviceState.STALE)
+                # Judged whether or not the library still has a session: when a
+                # power station switches off, the session goes first and the
+                # library says nothing until its reconnection attempts fail.
+                silent = time.monotonic() - self._heard
+                if self.state is DeviceState.CONNECTED and silent > STALE_SECONDS:
+                    _LOGGER.warning(
+                        "%s has sent nothing for %d s; it may be off or out of range",
+                        self.name,
+                        silent,
+                    )
+                    self._set_state(DeviceState.STALE)
             except Exception:
                 _LOGGER.exception("Reading telemetry from %s failed", self.name)
 
