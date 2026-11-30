@@ -74,6 +74,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Battery graphs use a fixed scale of 0 to 110% instead of one chosen from
+  the data, which could run to 150%.
 - A power station that stops reporting, for example because it was carried
   out of range, is shown as "No recent readings" after 30 seconds. Before, it
   stayed "connected" with old numbers for about two minutes, until Bluetooth

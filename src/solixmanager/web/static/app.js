@@ -507,7 +507,13 @@ async function renderHistory() {
       plugins: [tooltipPlugin(group.unit), zoomPlugin()],
       // Values at the pointer are in the box beside it; the table below has the period's figures.
       legend: { show: false },
-      scales: { x: { time: true, range: [history.start, history.end] } },
+      scales: {
+        x: { time: true, range: [history.start, history.end] },
+        // A percentage gets a fixed scale. Left to itself the graph picks a
+        // range from the data, which can run to 150%. The top is 110, not
+        // 100, so a full battery is not drawn on the very edge.
+        ...(group.unit === "%" ? { y: { range: [0, 110] } } : {}),
+      },
       axes: [axis, { ...axis, size: 50 }],
       series: [
         {},
