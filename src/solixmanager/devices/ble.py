@@ -200,8 +200,16 @@ class BleDevice(ManagedDevice):
                 await getattr(self._device, spec.methods[option])()
             else:
                 assert spec.method is not None and spec.enum is not None
-                member = getattr(SolixBLE.states, spec.enum)[option]
-                await getattr(self._device, spec.method)(member)
+                names = (spec.enum,) if isinstance(spec.enum, str) else spec.enum
+                values = next(
+                    (getattr(SolixBLE.states, n) for n in names if hasattr(SolixBLE.states, n)),
+                    None,
+                )
+                if values is None or not hasattr(self._device, spec.method):
+                    raise ControlError(
+                        "the installed SolixBLE library is too old to change this setting"
+                    )
+                await getattr(self._device, spec.method)(values[option])
         except Exception as error:
             raise ControlError(f"Could not set {name} on {self.name}: {error}") from error
 

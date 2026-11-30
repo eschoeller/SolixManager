@@ -600,6 +600,11 @@ function optionLabel(option) {
     const value = Number(seconds[1]);
     return value < 60 ? `${value} s` : `${value / 60} min`;
   }
+  const minutes = /^M(\d+)$/.exec(option);
+  if (minutes) {
+    const value = Number(minutes[1]);
+    return value < 60 ? `${value} min` : `${value / 60} h`;
+  }
   return words(option);
 }
 

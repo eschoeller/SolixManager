@@ -363,3 +363,41 @@ async def test_repeated_failures_back_off(
     assert supervisor.retry_delay(address) == ble.MAX_RETRY_SECONDS
     await supervisor.stop()
     await manager.stop()
+
+
+async def test_settings_added_by_a_newer_library_reach_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Device timeout and temperature unit, and brightness under its newer type name."""
+    from enum import Enum
+
+    import SolixBLE.states as states
+
+    class DeviceTimeout(Enum):
+        M60 = 60
+
+    class DisplayBrightness(Enum):
+        HIGH = 3
+
+    monkeypatch.setattr(states, "DeviceTimeout", DeviceTimeout, raising=False)
+    monkeypatch.setattr(states, "DisplayBrightness", DisplayBrightness, raising=False)
+    device = make_device()
+    calls: list[tuple[str, object]] = []
+
+    async def record(value: object) -> None:
+        calls.append(("set_device_timeout", value))
+
+    device._device.set_device_timeout = record
+    await device.control("device_timeout", "M60")
+    await device.control("display_mode", "HIGH")
+    assert calls == [("set_device_timeout", DeviceTimeout.M60)]
+    assert device._device.calls[-1] == ("set_display_mode", DisplayBrightness.HIGH)
+
+
+async def test_a_setting_the_library_lacks_is_refused_clearly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import SolixBLE.states as states
+
+    monkeypatch.delattr(states, "DeviceTimeout", raising=False)
+    device = make_device()
+    with pytest.raises(ControlError, match="too old"):
+        await device.control("device_timeout", "M60")

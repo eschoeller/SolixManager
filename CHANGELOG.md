@@ -31,6 +31,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The C200 DC's settings now include when it switches itself off when idle
+  (30 minutes to 24 hours, or never) and the temperature unit shown in the
+  Anker app. Both need a SolixBLE version that has those commands.
 - While network access is on, the daemon announces itself on the network by
   mDNS, so it can be found without knowing its address. `mdns_name` adds a
   fixed name such as `solixmanager.local`; `mdns = false` turns it off.
