@@ -151,7 +151,7 @@ function renderHeader() {
   }
   badge.hidden = false;
   badge.className = `badge ${device.state}`;
-  badge.textContent = words(device.state);
+  badge.textContent = device.state === "stale" ? "No recent readings" : words(device.state);
   $("#updated").textContent = formatAgo(device.last_update);
   document.body.classList.toggle("stale", device.state !== "connected");
 }

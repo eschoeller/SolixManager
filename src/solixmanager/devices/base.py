@@ -14,6 +14,9 @@ class DeviceState(StrEnum):
     CONNECTING = "connecting"
     #: The power station wants its button pressed to approve this computer.
     AWAITING_CONFIRMATION = "awaiting_confirmation"
+    #: Still connected as far as Bluetooth knows, but readings have stopped
+    #: arriving: usually the power station has gone out of range.
+    STALE = "stale"
     CONNECTED = "connected"
 
 

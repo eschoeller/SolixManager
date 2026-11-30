@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import SolixBLE.states
 from SolixBLE.states import DisplayTimeout, LightStatus
 
 from solixmanager.devices import ControlError, DeviceManager, DeviceState, ble
@@ -22,6 +23,9 @@ from solixmanager.events import EventBus
 from solixmanager.store import Store
 
 from .conftest import FakeClock
+
+# Display brightness has its own type in newer versions of the library.
+BRIGHTNESS: Any = getattr(SolixBLE.states, "DisplayBrightness", LightStatus)
 
 
 class C200DC:
@@ -189,7 +193,7 @@ async def test_controls_call_the_right_solixble_methods() -> None:
     await device.control("display_mode", "HIGH")
     assert device._device.calls == [
         ("turn_display_off", None),
-        ("set_display_mode", LightStatus.HIGH),
+        ("set_display_mode", BRIGHTNESS.HIGH),
     ]
 
 
@@ -401,3 +405,28 @@ async def test_a_setting_the_library_lacks_is_refused_clearly(
     device = make_device()
     with pytest.raises(ControlError, match="too old"):
         await device.control("device_timeout", "M60")
+
+
+async def test_a_silent_connection_is_shown_as_stale_until_it_reports_again(
+    store: Store, bus: EventBus, clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Out of range, Bluetooth can keep a dead connection open for minutes."""
+    monkeypatch.setattr(ble, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(ble, "STALE_SECONDS", 0.08)
+    manager = DeviceManager(store, bus, clock=clock, host="test-host")
+    device = make_device()
+    await manager.add(device)
+    device._device.receive_packet()
+    assert device.state is DeviceState.CONNECTED
+
+    await asyncio.sleep(0.04)
+    assert device.state is DeviceState.CONNECTED, "a short pause is normal"
+    await asyncio.sleep(0.15)
+    assert device.state.value == "stale"
+    with pytest.raises(ControlError, match="not connected"):
+        await manager.control("c200dc", "display", "off")
+
+    device._device.receive_packet(changed=False)
+    await asyncio.sleep(0.05)
+    assert device.state.value == "connected", "back as soon as a reading arrives"
+    await manager.stop()
